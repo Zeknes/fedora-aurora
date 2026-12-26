@@ -5496,5 +5496,156 @@ class SepIdentityMirrorGuardTests(unittest.TestCase):
         self.assertEqual(self.marker.read_bytes(), b'armed\nm1n1/boot.bin.next\n')
 
 
+class OldDtbWarningTests(unittest.TestCase):
+    """Loud stderr warning and /run/aurora-stage2-notice whenever an old DTB stays with a new kernel."""
+    setUp = Stage1PathTests.setUp
+    put = Stage1PathTests.put
+    dtb = Stage1PathTests.dtb
+    kernel = Stage1PathTests.kernel
+    trial_setup = Stage1PathTests.trial_setup
+    trial_boot = Stage1PathTests.trial_boot
+    commit = Stage1PathTests.commit
+    sane = Stage1PathTests.sane
+    setup = Stage1PathTests.setup
+    j713_setup = Stage1PathTests.j713_setup
+    stage1 = Stage1PathTests.stage1
+    running = Stage1PathTests.running
+    loaded = Stage1PathTests.loaded
+    hook = Stage1PathTests.hook
+    PACKAGED = Stage1PathTests.PACKAGED
+
+    def notice(self):
+        return self.root / 'run/aurora-stage2-notice'
+
+    def commit_initial_73(self):
+        self.setup()
+        self.loaded(self.target.read_bytes())
+        self.hook()
+        live = self.target.with_name('boot.bin.next').read_bytes()
+        self.trial_boot()
+        self.loaded(live)
+        self.sane()
+        self.commit()
+        self.ordinary_boot()
+        self.loaded(live)
+        return live
+
+    def ordinary_boot(self):
+        trial = self.root / 'proc/device-tree/chosen/aurora,trial'
+        if trial.exists():
+            trial.unlink()
+
+    def test_hold_with_older_dtb_warns_loudly_and_writes_notice(self):
+        self.commit_initial_73()
+        self.running('1.0.0b14')
+        self.put('/usr/lib64/m1n1/m1n1.bin', b'AURA##aura_ver##1.0.0b12-gea20cedb\0')
+        self.kernel('7.4', cells=2, generation=1)
+        self.env.update(AURORA_KERNEL_ACTION='add', AURORA_KERNEL_VERSION='7.4')
+        _, err = self.hook()
+        self.assertIn('WARNING: OLD DEVICE TREE KEPT WITH KERNEL 7.4', err)
+        self.assertIn('m1n1/boot.bin carries the apple,j413 device tree of kernel 7.3, not 7.4', err)
+        self.assertIn('--allow-downgrade', err)
+        self.assertTrue(self.notice().is_file())
+        self.assertEqual(self.notice().stat().st_mode & 0o777, 0o644)
+        text = self.notice().read_text()
+        self.assertIn('Stage 2 was not updated for kernel 7.4', text)
+        self.assertIn('older device tree', text)
+        # Resolving the hold arms the trial and clears the notice.
+        self.put('/usr/lib64/m1n1/m1n1.bin', b'AURA##aura_ver##1.0.0b14-g0000001\0')
+        self.hook()
+        self.assertTrue(self.marker.exists())
+        self.assertFalse(self.notice().exists())
+
+    def test_hold_with_identical_dtb_does_not_emit_old_dtb_warning(self):
+        self.commit_initial_73()
+        self.running('1.0.0b14')
+        self.put('/usr/lib64/m1n1/m1n1.bin', b'AURA##aura_ver##1.0.0b12-gea20cedb\0')
+        # Same DTB cells=1 as committed 7.3: only aura differed, not the device tree.
+        self.kernel('7.4', cells=1, generation=1)
+        self.env.update(AURORA_KERNEL_ACTION='add', AURORA_KERNEL_VERSION='7.4')
+        _, err = self.hook()
+        self.assertIn('not touching the boot chain', err)
+        self.assertNotIn('OLD DEVICE TREE KEPT', err)
+        self.assertFalse(self.notice().exists())
+
+    def test_stage1_hold_on_other_file_with_older_dtb_warns_loudly(self):
+        # Monitor-free CTXR board whose Stage 1 still loads m1n1/boot.bin carrying kernel 7.3's DTB.
+        self.j713_setup()
+        old_dtb = self.dtb('j713', cells=1)
+        old_boot = self.PACKAGED + old_dtb + gzip.compress(b'U-BOOT')
+        self.put('/esp/m1n1/boot.bin', old_boot)
+        self.loaded(old_boot)
+        self.kernel('7.4', board='j713', cells=2, generation=1)
+        self.env.update(AURORA_KERNEL_ACTION='add', AURORA_KERNEL_VERSION='7.4')
+        _, err = self.hook()
+        self.assertIn('Stage 1 loads m1n1/boot.bin, not m1n1/boot-ctxr.bin', err)
+        self.assertIn('WARNING: OLD DEVICE TREE KEPT WITH KERNEL 7.4', err)
+        self.assertIn('m1n1/boot.bin carries an older or different apple,j713 device tree than kernel 7.4', err)
+        self.assertTrue(self.notice().is_file())
+        self.assertIn('Stage 1 loads m1n1/boot.bin', self.notice().read_text())
+
+    def test_already_attempted_trial_with_older_dtb_warns_loudly_with_retry_hint(self):
+        self.commit_initial_73()
+        self.kernel('7.4', cells=2, generation=1)
+        self.env.update(AURORA_KERNEL_ACTION='add', AURORA_KERNEL_VERSION='7.4')
+        # First update arms a trial for 7.4; simulate fallback without committing.
+        self.hook()
+        self.marker.write_bytes(b'spent\nm1n1/boot.bin.next\n')
+        # Re-running update-aura holds on the uncommitted attempt and warns loudly with --retry.
+        self.env.update(AURORA_KERNEL_ACTION='refresh', AURORA_KERNEL_VERSION='')
+        _, err = self.hook()
+        self.assertIn('WARNING: OLD DEVICE TREE KEPT WITH KERNEL 7.4', err)
+        self.assertIn('sudo update-aura --retry', err)
+        self.assertTrue(self.notice().is_file())
+        self.assertIn('sudo update-aura --retry', self.notice().read_text())
+
+    def test_commit_warns_at_boot_when_default_kernel_booted_older_dtb(self):
+        self.commit_initial_73()
+        self.kernel('7.4', cells=2, generation=1)
+        self.put('/boot/loader/entries/deadbeef-7.4.conf', b'version 7.4\nlinux /vmlinuz-7.4\n')
+        self.put('/boot/loader/entries/deadbeef-7.3.conf', b'version 7.3\nlinux /vmlinuz-7.3\n')
+        self.put('/etc/machine-id', b'deadbeef\n')
+        self.put('/boot/grub2/grubenv', b'# GRUB Environment Block\nsaved_entry=deadbeef-7.4\n')
+        self.put('/proc/sys/kernel/osrelease', b'7.4\n')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.commit()
+        self.assertIn('WARNING: OLD DEVICE TREE KEPT WITH KERNEL 7.4', err.getvalue())
+        self.assertIn('m1n1/boot.bin carries the apple,j413 device tree of kernel 7.3, not 7.4', err.getvalue())
+        self.assertTrue(self.notice().is_file())
+        # Manual fallback boot to older non-default 7.3 does not emit a false alarm.
+        self.notice().unlink()
+        self.put('/proc/sys/kernel/osrelease', b'7.3\n')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.commit()
+        self.assertNotIn('OLD DEVICE TREE KEPT', err.getvalue())
+        self.assertFalse(self.notice().exists())
+
+    def test_finish_add_with_older_dtb_warns_loudly_and_writes_notice(self):
+        live_73 = self.commit_initial_73()
+        self.kernel('7.4', cells=2, generation=1)
+        self.put('/boot/loader/entries/deadbeef-7.3.conf', b'version 7.3\nlinux /vmlinuz-7.3\n')
+        self.put('/etc/machine-id', b'deadbeef\n')
+        env = dict(self.env, AURORA_KERNEL_ACTION='add', AURORA_KERNEL_VERSION='7.4')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            ok = bootchain.Update(self.root, env).finish_add()
+        self.assertTrue(ok)
+        self.assertIn('WARNING: OLD DEVICE TREE KEPT WITH KERNEL 7.4', err.getvalue())
+        self.assertIn('m1n1/boot.bin carries the apple,j413 device tree of kernel 7.3', err.getvalue())
+        self.assertTrue(self.notice().is_file())
+        # When live Stage 2 already carries the added kernel's exact DTB, no old-DTB notice is written.
+        self.notice().unlink()
+        self.kernel('7.4', cells=1, generation=1)
+        self.put('/esp/m1n1/boot.bin', live_73)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            ok = bootchain.Update(self.root, env).finish_add()
+        self.assertTrue(ok)
+        self.assertNotIn('OLD DEVICE TREE KEPT', err.getvalue())
+        self.assertFalse(self.notice().exists())
+
+
 if __name__ == '__main__':
     unittest.main()

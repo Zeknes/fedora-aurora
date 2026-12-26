@@ -1,6 +1,6 @@
 Name: update-aura
 Version: 20261124
-Release: 44%{?dist}.aurora
+Release: 45%{?dist}.aurora
 Summary: Transactional Aurora Stage 2 updates with retained-kernel DTB checks
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -258,6 +258,12 @@ AURORA_RPM_TRANSACTION_PID=$PPID %{_sbindir}/update-aura --transaction-begin || 
 %config(noreplace) %{_sysconfdir}/profile.d/aurora-upgrade-offer.sh
 
 %changelog
+* Sun Dec 27 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-45
+- Warn loudly on stderr and write /run/aurora-stage2-notice whenever update-aura
+  keeps a Stage 2 carrying an older or unverified device tree for a newly
+  installed or running default kernel (on holds, finish-add, and boot commit),
+  and clear the notice once Stage 2 is updated or verified current.
+
 * Fri Dec 25 2026 kaczordodgers <336236323+kaczordodgers@users.noreply.github.com> - 20261124-44
 - Keep the live Stage 2 when the attempt record of the selected one is JSON but
   not an object, instead of stopping with an AttributeError.

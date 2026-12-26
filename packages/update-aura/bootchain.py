@@ -1467,6 +1467,23 @@ class Update:
             raise Refused(reason)
         return reason
 
+    def live_stage2_image(self, target):
+        """(ESP-relative path, bytes) of the live Stage 2 image Stage 1 loads, or (None, None)."""
+        if self.stage1_hold(target) is None:
+            if target.is_file() and not target.is_symlink():
+                return self.esp_relative(target), target.read_bytes()
+            return None, None
+        digests = self.stage1_loaded()
+        esp = self.env.get('ESP_ROOT')
+        if len(digests) == 1 and '' not in digests and esp:
+            digest, = digests
+            root = self.path(esp)
+            for rel in self.esp_images(digest):
+                path = root / rel
+                if path.is_file() and not path.is_symlink():
+                    return rel, path.read_bytes()
+        return None, None
+
     def live_attempt(self, target):
         """The recorded attempt for the live Stage 2 image, if known."""
         if self.stage1_hold(target) is None:
@@ -1487,6 +1504,74 @@ class Update:
                         return recorded
         return None
 
+    def dtb_mismatch_detail(self, kernel, target, recorded=None):
+        """Why the live Stage 2 image keeps an older/unverified device tree for `kernel`, or None."""
+        board = self.board()
+        selected_trees = []
+        if board is not None:
+            try:
+                selected_trees = list(self.tree(self.dtb_dir(kernel)).proof(board).values())
+            except REFUSALS:
+                pass
+        live_name, live_bytes = None, None
+        try:
+            live_name, live_bytes = self.live_stage2_image(target)
+        except REFUSALS:
+            pass
+        live_kernel = recorded.get('kernel') if isinstance(recorded, dict) else None
+        if board is not None and selected_trees and live_bytes:
+            try:
+                live_trees = self.board_dtbs(live_bytes, board)
+            except REFUSALS:
+                live_trees = []
+            if live_trees:
+                if set(live_trees) == set(selected_trees):
+                    return None
+                if live_kernel and live_kernel != kernel:
+                    return f'{live_name} carries the {board} device tree of kernel {live_kernel}, not {kernel}'
+                return f'{live_name} carries an older or different {board} device tree than kernel {kernel}'
+        if live_kernel and live_kernel != kernel:
+            return f'the kept Stage 2 was built for kernel {live_kernel}, not {kernel}'
+        if recorded is None:
+            return f'the kept Stage 2 could not be verified to carry the device tree of kernel {kernel}'
+        return None
+
+    def old_dtb_hint(self, kernel, reason):
+        if self.retry_command in reason or 'already attempted' in reason:
+            return (f'Run `{self.retry_command}` and restart '
+                    '(unlock the disk on that boot so the trial commits).')
+        if '--allow-downgrade' in reason:
+            return ('Update aura and uboot-aurora together, then run `sudo update-aura` '
+                    '(or run `sudo update-aura --allow-downgrade` once) and restart.')
+        if reason.startswith('Stage 1 loads '):
+            return ('Update Stage 1 so it loads the current Stage 2 path, '
+                    'then run `sudo update-aura` and restart.')
+        return (f'Fix the problem above, then run `sudo update-aura` to update Stage 2 '
+                f'for kernel {kernel} and restart.')
+
+    def warn_old_dtb(self, kernel, detail, reason):
+        hint = self.old_dtb_hint(kernel, reason)
+        bar = '=' * 72
+        print(
+            f'{bar}\n'
+            f'update-aura: WARNING: OLD DEVICE TREE KEPT WITH KERNEL {kernel}\n'
+            f'  {detail}.\n'
+            f'  Stage 2 was not updated: {reason}.\n'
+            f'  Kernel {kernel} will boot with an older device tree; hardware fixes\n'
+            f'  in this kernel (such as sleep, keyboard/trackpad, or display fixes)\n'
+            f'  may not take effect until Stage 2 is updated.\n'
+            f'  {hint}\n'
+            f'{bar}',
+            file=sys.stderr,
+        )
+        self.notice(
+            f'Stage 2 was not updated for kernel {kernel}: this Mac still keeps an older device tree.\n'
+            f'{detail}.\n'
+            f'Reason: {reason}.\n'
+            f'Hardware fixes in kernel {kernel} may not take effect until Stage 2 is updated.\n'
+            f'{hint}\n'
+        )
+
     def keep(self, selected, target, reason):
         recorded = self.live_attempt(target)
         has_gen = recorded is not None and isinstance(recorded.get('generation'), int)
@@ -1502,6 +1587,8 @@ class Update:
                 else "; the new kernel will boot with the held image's trees")
         print(f'update-aura: {reason}: not touching the boot chain; the live Stage 2 is kept{note}',
               file=sys.stderr)
+        if detail := self.dtb_mismatch_detail(selected, target, recorded=recorded):
+            self.warn_old_dtb(selected, detail, reason)
 
     def check_esp(self):
         device = self.env.get('ESP_DEVICE', '')
@@ -2698,6 +2785,7 @@ class Update:
             return
         trial = self.chosen('aurora,trial')
         if not current:
+            self.check_booted_old_dtb(target)
             return
         if current[1] != relative:
             # A trial armed by hand with aura-try (or by another tool) is not
@@ -2863,6 +2951,7 @@ class Update:
             except OSError as error:
                 print(f'aurora-stage2-commit: check old backup {saved}: {error}', file=sys.stderr)
         print(f'aurora-stage2-commit: committed {relative}, sha256 {details["sha256"]}; backup {target.name}.prev')
+        self.path('/run/aurora-stage2-notice').unlink(missing_ok=True)
         # The marker removal above is the commit. Recording the result lets a
         # later update try this exact candidate again; failing to record it
         # only keeps that candidate from another automatic trial.
@@ -2984,10 +3073,13 @@ class Update:
                     sync_renamed(target)
             finally:
                 staged.unlink(missing_ok=True)
+            self.path('/run/aurora-stage2-notice').unlink(missing_ok=True)
         elif (unloaded := self.stage1_hold(target)):
             self.keep(selected, target, unloaded)
         if self.held:
             status = 'left unchanged'
+        elif status == 'verified':
+            self.path('/run/aurora-stage2-notice').unlink(missing_ok=True)
         link = self.path('/boot/dtb')
         if self.env.get('AURORA_FIRMWARE_DT') == 'True':
             # Preserve grubby's firmware-DT policy, but defer link removal
@@ -3072,6 +3164,43 @@ class Update:
         with (Path(staging) / 'aurora-trial-kernel').open('x') as stream:
             print(running, file=stream)
 
+    def check_booted_old_dtb(self, target):
+        """Warn loudly at boot when the running default kernel booted with an older Stage 2 DTB."""
+        try:
+            board = self.board()
+            if board is None:
+                return
+            running = self.path('/proc/sys/kernel/osrelease').read_text().strip()
+            if not running:
+                return
+            images = self.kernel_images()
+            if running not in images:
+                return
+            menu = self.boot_menu(images)
+            selected = self.default_kernel(images, menu) or menu[0][1]
+            if selected != running:
+                return
+            running_trees = list(self.tree(self.dtb_dir(running)).proof(board).values())
+            if not running_trees:
+                return
+            live_name, live_bytes = self.live_stage2_image(target)
+            if not live_bytes:
+                return
+            live_trees = self.board_dtbs(live_bytes, board)
+            if not live_trees or set(live_trees) == set(running_trees):
+                return
+        except REFUSALS:
+            return
+        recorded = self.live_attempt(target)
+        live_kernel = recorded.get('kernel') if isinstance(recorded, dict) else None
+        if live_kernel and live_kernel != running:
+            detail = f'{live_name} carries the {board} device tree of kernel {live_kernel}, not {running}'
+        else:
+            detail = f'{live_name} carries an older or different {board} device tree than kernel {running}'
+        unloaded = self.stage1_hold(target)
+        reason = unloaded or 'the live Stage 2 still holds an older device tree'
+        self.warn_old_dtb(running, detail, reason)
+
     def finish_add(self):
         """Whether kernel-install may finish adding a kernel whose Stage 2 update was refused.
 
@@ -3104,6 +3233,12 @@ class Update:
                 except (Refused, OSError, subprocess.SubprocessError):
                     continue  # A kernel without provable trees proves nothing.
             sources = []
+            own_trees = set()
+            try:
+                own_trees = set(self.tree(self.dtb_dir(self.version)).proof(board).values())
+            except REFUSALS:
+                pass
+            old_dtb = False
             for image in self.next_boot_images():
                 name = self.esp_relative(image)
                 if image.is_symlink() or not image.is_file():
@@ -3117,6 +3252,8 @@ class Update:
                     some = 'every' if len(trees) > 1 else 'the'
                     raise Refused(f'no installed kernel of DT ABI generation {generation} '
                                   f'ships {some} {board} device tree in {name}')
+                if not own_trees or any(tree not in own_trees for tree in trees):
+                    old_dtb = True
                 kernels = sorted({shipped[tree] for tree in trees})
                 sources.append(f'{name} carries the {board} device tree'
                                f'{"s" if len(trees) > 1 else ""} of kernel {", ".join(kernels)}')
@@ -3132,6 +3269,8 @@ class Update:
               f'anyway, since it boots the kept Stage 2 with DT ABI generation {generation} device trees: '
               f'{"; ".join(sources)}. Fix the problem above, then run `sudo update-aura` to compose '
               f'Stage 2 from kernel {self.version}', file=sys.stderr)
+        if old_dtb:
+            self.warn_old_dtb(self.version, '; '.join(sources), 'Stage 2 update was refused')
         return True
 
     def drop_removed_link(self):
