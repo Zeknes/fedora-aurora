@@ -135,7 +135,7 @@ class WifiRegdomTests(unittest.TestCase):
             override=self.override,
             iw_bin=iw,
         ), 0)
-        return self.log.read_text().splitlines()
+        return self.log.read_text().splitlines() if self.log.exists() else []
 
     def set_localtime(self, rel_target: str):
         lt = self.etc / 'localtime'
@@ -173,6 +173,11 @@ class WifiRegdomTests(unittest.TestCase):
         # UTC leaves regulatory domain unset.
         lt = self.set_localtime('../usr/share/zoneinfo/Etc/UTC')
         self.assertIsNone(self.mod.timezone_to_country(lt, self.zi))
+
+    def test_missing_selected_zone_leaves_world_domain_untouched(self):
+        # The table can outlive the selected file during a tzdata change.
+        (self.zi / 'Australia/Sydney').unlink()
+        self.assertEqual(self.iw_calls(), [])
 
     def test_does_not_overwrite_externally_set_global_regdom(self):
         lt = self.set_localtime('../usr/share/zoneinfo/Australia/Sydney')

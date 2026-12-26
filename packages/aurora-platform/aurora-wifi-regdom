@@ -138,6 +138,8 @@ def timezone_to_country(
     if not localtime.is_symlink():
         return None
     try:
+        if not localtime.is_file():
+            return None
         raw_target = os.readlink(localtime)
     except OSError:
         return None
