@@ -10,7 +10,7 @@
 %global upstream_version 11-9
 %global fex_commit 2fa464120df5022ef0fc7a7e8255714cbe31b116
 %global vkd3d_commit 57b8d0efce8dc1933e4a470dbd307f13c8bca9b7
-%global steam_native_commit 46c1b9a2f3a37ae19d53c7c15f39f1222eccf335
+%global steam_native_commit c4676c58546d319f90b288f13cb536d143d67295
 %global ntdll_patches wine-arm64-yield-spin-backoff.patch wine-win32u-message-poll-yield.patch wine-share-unaligned-image-sections.patch wine-arm64-alert-futex.patch wine-arm64-alert-adaptive-spin.patch wine-arm64-slim-syscall-dispatcher.patch wine-arm64-fast-emulation-return.patch wine-ntdll-virtual-query-seqlock.patch wine-uninterrupted-section-abort.patch wine-arm64-el0-qpc.patch ge-proton11-9/wine-arm64-futex-queue-fast-wake.patch wine-ntdll-unwind-seqlock-cache.patch
 %global ge_vkd3d_patches 0001-vkd3d-bound-present-waits-during-swapchain-drain.patch
 %global dxvk_commit fb4a2e5c86a500c32de9ba90be71c716a78d7136
@@ -65,7 +65,7 @@ Source110: xxHash-e626a72bc2321cd320e953a0ccf1584cad60f363.tar.gz
 # stack, Cyberpunk overlap, placed texture VA/bindless cap #13 and pure-UAV
 # storage compression #10). Vulkan-Headers ee2ec5fd (Source106) is shared with FEX.
 Source200: vkd3d-proton-57b8d0efce8dc1933e4a470dbd307f13c8bca9b7.tar.gz
-Source201: aurora-steam-native-46c1b9a2f3a37ae19d53c7c15f39f1222eccf335.tar.gz
+Source201: aurora-steam-native-c4676c58546d319f90b288f13cb536d143d67295.tar.gz
 Source202: SPIRV-Headers-f88a2d766840fc825af1fc065977953ba1fa4a91.tar.gz
 Source203: dxil-spirv-7ce4a2d2aae92fd4a078c10a59178bafa0668af0.tar.gz
 Source204: SPIRV-Headers-f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e.tar.gz
@@ -263,7 +263,7 @@ VKD3D_COMMIT="%{vkd3d_commit}" \
 STEAM_NATIVE_COMMIT="%{steam_native_commit}" \
 VKD3D_PATCHES="" \
 GE_VKD3D_PATCHES="%{ge_vkd3d_patches}" \
-VKD3D_INPUTS="vkd3d-proton-57b8d0efce8dc1933e4a470dbd307f13c8bca9b7.tar.gz aurora-steam-native-46c1b9a2f3a37ae19d53c7c15f39f1222eccf335.tar.gz SPIRV-Headers-f88a2d766840fc825af1fc065977953ba1fa4a91.tar.gz dxil-spirv-7ce4a2d2aae92fd4a078c10a59178bafa0668af0.tar.gz SPIRV-Headers-f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e.tar.gz dxbc-spirv-ffb2ce3d07acbeebcc0599a6de97c6972a5cea4e.tar.gz SPIRV-Headers-c8ad050fcb29e42a2f57d9f59e97488f465c436d.tar.gz" \
+VKD3D_INPUTS="vkd3d-proton-57b8d0efce8dc1933e4a470dbd307f13c8bca9b7.tar.gz aurora-steam-native-c4676c58546d319f90b288f13cb536d143d67295.tar.gz SPIRV-Headers-f88a2d766840fc825af1fc065977953ba1fa4a91.tar.gz dxil-spirv-7ce4a2d2aae92fd4a078c10a59178bafa0668af0.tar.gz SPIRV-Headers-f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e.tar.gz dxbc-spirv-ffb2ce3d07acbeebcc0599a6de97c6972a5cea4e.tar.gz SPIRV-Headers-c8ad050fcb29e42a2f57d9f59e97488f465c436d.tar.gz" \
 python3 %{SOURCE11} %{buildroot}%{proton_dir} %{SOURCE0} %{_sourcedir} arm64x.json "%{fex_commit}" "%{llvm_mingw_archive}" \
   cpp-optparse-9f94388a339fcbb0bc95c17768eb786c85988f6e.tar.gz \
   drm-headers-3e49836995c1dcb3df709440ad2f270b569c6a5f.tar.gz \
@@ -330,7 +330,7 @@ test -x proton
 * Sat Dec 26 2026 DjDeveloperr <hey@djdev.me> - 11.9-26
 - Bump fex-emu to 2fa464120df5 (+138 commits), dxvk to fb4a2e5c86a5
   (#12-#16), vkd3d-proton to 57b8d0efce8d (#21-#30), and aurora-steam-native
-  ntdll patches to 46c1b9a2f3a3 (#91).
+  ntdll patches to c4676c58546d (#91).
 
 * Fri Dec 25 2026 DjDeveloperr <hey@djdev.me> - 11.9-25
 - Bump fex-emu to 125e8f237115 (+80 commits incl. #397, #398, #400, #401, #402, #403, #404, #405, #407)

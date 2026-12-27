@@ -1,11 +1,11 @@
 # Aurora's Steam: the aurora-steam-native launcher for Valve's native ARM64
 # Linux client, plus `steam` so that `dnf install steam` installs it. Valve's
 # client is downloaded per user on the first start; nothing from Valve ships.
-%global commit 46c1b9a2f3a37ae19d53c7c15f39f1222eccf335
+%global commit c4676c58546d319f90b288f13cb536d143d67295
 %global lib %{_libexecdir}/aurora-steam-native
 Name: aurora-steam-native
 Version: 0
-Release: 21.git46c1b9a2%{?dist}
+Release: 21.gitc4676c58%{?dist}
 Summary: Valve's native ARM64 Steam client in a 4 KiB page process tree
 License: MIT
 URL: https://github.com/aurora-silicon/aurora-steam-native
@@ -173,14 +173,14 @@ fi
 %{_datadir}/applications/steam.desktop
 
 %changelog
-* Mon Dec 28 2026 DjDeveloperr <hey@djdev.me> - 0-21.git46c1b9a2
-- Bump aurora-steam-native to 46c1b9a2f3a3: ship libexec/aurora-cpu-topology
+* Mon Dec 28 2026 DjDeveloperr <hey@djdev.me> - 0-21.gitc4676c58
+- Bump aurora-steam-native to c4676c58546d: ship libexec/aurora-cpu-topology
   for Cyberpunk 2077 single-cluster performance-core topology on >8-core Macs
   (#83, #92), fix the core-pinner SIGTERM test on homogeneous runners (#80),
   default PROTON_ENABLE_WAYLAND=1 in steam-native4k launch loop (#85), sync
   GE-Proton11-9 ntdll patches (#63) and wine-arm64-fast-emulation-return.patch
-  (#84), plus #87 full-disk start, #89 ~/.steam link check, and #91 alert-spin
-  setup wait.
+  (#84), plus #87 full-disk start, #89 ~/.steam link check, #91 alert-spin
+  setup wait, and #93 root %%check console.log test fix.
 
 * Sun Dec 27 2026 DjDeveloperr <hey@djdev.me> - 0-19.git7bec4f5
 - Require libappindicator: steamrtarm64/steam and steamui.so dlopen
