@@ -1,15 +1,12 @@
-%global commit 62869432ce7f722823cbc60507869020da067a12
+%global commit 235b64c98229ac00f8dd722e5127b534f33289b8
 
 Name: aurora-memory-pager
 Version: 0.1.0
-Release: 1%{?dist}
+Release: 2%{?dist}
 Summary: Compressed memory and on-demand encrypted swap for Aurora
 License: MIT
 URL: https://github.com/aurora-silicon/aurora-platform
 Source0: %{name}-%{commit}.tar.gz
-Source1: 20-modules.conf
-Patch0: require-encrypted-swap.patch
-Patch1: initialize-test-files.patch
 ExclusiveArch: aarch64
 BuildRequires: gcc make systemd-rpm-macros
 Requires: systemd kmod btrfs-progs cryptsetup
@@ -27,12 +24,12 @@ on the next boot. Remove it and reboot to restore the distribution policy.
 
 %install
 make install-memory-pager DESTDIR=%{buildroot} PREFIX=%{_prefix}
-install -Dm644 %{SOURCE1} %{buildroot}%{_unitdir}/aurora-pagerd.service.d/20-modules.conf
 
 %check
 make -C memory/pager check CFLAGS="%{optflags}" LDFLAGS="%{build_ldflags}"
 grep -Fx 'encrypt_unencrypted = require' %{buildroot}%{_sysconfdir}/aurora/pager.conf
 grep -Fx 'zswap_mode = auto' %{buildroot}%{_sysconfdir}/aurora/pager.conf
+grep -F modprobe@apple_wkdm.service %{buildroot}%{_unitdir}/aurora-pagerd.service.d/20-modules.conf
 grep -Fx 'zram-size = 0' %{buildroot}%{_prefix}/lib/systemd/zram-generator.conf.d/90-aurora-pagerd.conf
 grep -Fx 'enable aurora-pagerd.service' %{buildroot}%{_presetdir}/90-aurora-pagerd.preset
 
@@ -56,5 +53,8 @@ grep -Fx 'enable aurora-pagerd.service' %{buildroot}%{_presetdir}/90-aurora-page
 %{_docdir}/%{name}/
 
 %changelog
+* Sun Dec 27 2026 DjDeveloperr <hey@djdev.me> - 0.1.0-2
+- Preserve reserved space on temporary dm-crypt swap and use upstream policy.
+
 * Fri Dec 25 2026 Dj <43033058+DjDeveloperr@users.noreply.github.com> - 0.1.0-1
 - Package aurora-pagerd with WKdm probing and encrypted swapfile growth.

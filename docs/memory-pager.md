@@ -33,7 +33,7 @@ cat /proc/sys/vm/swappiness
 Expect no active zram0 and, at idle on a new installation, no managed
 files. The service asks systemd to load the optional compression modules
 before probing `/proc/crypto`. The Apple driver is called `apple-wkdm` and
-registers the compressor `wkdm`. A kernel without it can use `zstd`. Check
+registers the compressor `wkdm`. A kernel without it can use `zstd` or `lz4`. Check
 the active compressor above. When zswap is configured, the default
 swappiness is 180. Kernels without backingless zswap need an active swap
 area before zswap can store pages.
