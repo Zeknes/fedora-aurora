@@ -7,6 +7,11 @@ URL: https://github.com/aurora-silicon/fedora-aurora
 BuildArch: noarch
 BuildRequires: fedora-release-common
 BuildRequires: systemd-rpm-macros
+BuildRequires: gcc-c++
+BuildRequires: pkgconfig(Qt6Gui)
+BuildRequires: kf6-kimageformats
+BuildRequires: f45-backgrounds-base
+Requires: (aurora-plasma-backgrounds = %{version}-%{release} if f45-backgrounds-kde)
 Provides: system-release = 45
 Provides: system-release(45)
 Provides: fedora-release = 45
@@ -41,6 +46,7 @@ Source114: firewalld-desktop-defaults
 Source118: aurora-desktop-protected.conf
 Source119: calendar-reminders.conf
 Source120: aurora-first-calendar.path
+Source121: fit-wallpaper.cpp
 
 %description
 Aurora Fedora Remix release identity.
@@ -56,11 +62,41 @@ upstream change or problem that retires it. It does not change the
 distribution identity, so it can be installed on any Fedora release Aurora
 supports.
 
+%package -n aurora-plasma-backgrounds
+Summary: Additional panel sizes for the Fedora 45 Plasma wallpaper
+License: CC-BY-SA-4.0
+Requires: f45-backgrounds-kde
+
+%description -n aurora-plasma-backgrounds
+Day and night versions of Fedora 45 Default sized for laptop displays.
+The original files and desktop settings remain in place.
+
 %prep
 
 %build
+%{__cxx} %{build_cxxflags} -fPIC -std=c++20 %{SOURCE121} -o fit-wallpaper \
+    %{build_ldflags} $(pkg-config --cflags --libs Qt6Gui)
 
 %install
+# Plasma ranks the panel sizes in the filenames. Keep the full square so
+# Plasma can crop it to either orientation. Existing sizes belong to Fedora.
+for mode in day night; do
+    dir=%{buildroot}%{_datadir}/wallpapers/F45/contents/images
+    if [ "$mode" = night ]; then dir=${dir}_dark; fi
+    mkdir -p "$dir"
+    for panel in 2408x1506 2560x1664 2880x1864 3024x1964 3456x2234 3840x2400; do
+        ./fit-wallpaper %{_datadir}/backgrounds/f45/default/f45-01-$mode.jxl \
+            "$(echo "$panel" | cut -dx -f1)" "$dir/$panel.png"
+    done
+    ln -s 2880x1864.png "$dir/2880x1800.png"
+    ln -s 3024x1964.png "$dir/3024x1890.png"
+    ln -s 3456x2234.png "$dir/3456x2160.png"
+done
+lic=%{buildroot}%{_licensedir}/aurora-plasma-backgrounds
+mkdir -p "$lic"
+cp %{_licensedir}/f45-backgrounds-base/{Attribution,CC-BY-SA-4.0} "$lic/"
+echo 'Aurora resized the day and night images and converted them to PNG.' >> "$lic/Attribution"
+
 install -Dm644 %{_sourcedir}/os-release %{buildroot}/usr/lib/os-release
 mkdir -p %{buildroot}/etc
 ln -s ../usr/lib/os-release %{buildroot}/etc/os-release
@@ -118,6 +154,11 @@ install -Dm755 %{SOURCE114} %{buildroot}%{_libexecdir}/aurora-release/firewalld-
 %dir %{_libexecdir}/aurora-release
 %{_libexecdir}/aurora-release/firewalld-desktop-defaults
 
+%files -n aurora-plasma-backgrounds
+%license %{_licensedir}/aurora-plasma-backgrounds
+%{_datadir}/wallpapers/F45/contents/images/*.png
+%{_datadir}/wallpapers/F45/contents/images_dark/*.png
+
 %files -n aurora-system-fixes
 %dir %{_userunitdir}/app-org.kde.kalendarac@autostart.service.d
 %{_userunitdir}/app-org.kde.kalendarac@autostart.service.d/50-aurora-calendar.conf
@@ -132,6 +173,7 @@ install -Dm755 %{SOURCE114} %{buildroot}%{_libexecdir}/aurora-release/firewalld-
 
 %changelog
 * Sun Dec 27 2026 Ryan Murray <ryan@aurorasilicon.org> - 45-13
+- Supply matching light and dark panel sizes for the Plasma wallpaper.
 - Defer Calendar Reminders on a fresh profile until the first use of Akonadi.
 
 * Tue Dec 22 2026 Ryan Murray <ryan@aurorasilicon.org> - 45-12
