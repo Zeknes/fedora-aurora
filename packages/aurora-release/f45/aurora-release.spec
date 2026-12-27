@@ -1,6 +1,6 @@
 Name: aurora-release
 Version: 45
-Release: 12%{?dist}
+Release: 13%{?dist}
 Summary: Aurora Fedora Remix release identity
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -39,6 +39,8 @@ Source110: nm-dispatcher-persist.conf
 Source111: plasma-setup-xdg-autostart.conf
 Source114: firewalld-desktop-defaults
 Source118: aurora-desktop-protected.conf
+Source119: calendar-reminders.conf
+Source120: aurora-first-calendar.path
 
 %description
 Aurora Fedora Remix release identity.
@@ -88,6 +90,8 @@ for unit in drkonqi-coredump-cleanup.timer drkonqi-sentry-postman.path; do
 done
 install -Dm644 %{SOURCE110} %{buildroot}%{_unitdir}/NetworkManager-dispatcher.service.d/50-aurora-persist.conf
 install -Dm644 %{SOURCE111} %{buildroot}%{_tmpfilesdir}/plasma-setup-xdg-autostart.conf
+install -Dm644 %{SOURCE119} %{buildroot}%{_userunitdir}/app-org.kde.kalendarac@autostart.service.d/50-aurora-calendar.conf
+install -Dm644 %{SOURCE120} %{buildroot}%{_userunitdir}/aurora-first-calendar.path
 install -Dm755 %{SOURCE114} %{buildroot}%{_libexecdir}/aurora-release/firewalld-desktop-defaults
 
 # Fedora's firewalld picks the desktop configuration (FedoraWorkstation zone,
@@ -115,6 +119,9 @@ install -Dm755 %{SOURCE114} %{buildroot}%{_libexecdir}/aurora-release/firewalld-
 %{_libexecdir}/aurora-release/firewalld-desktop-defaults
 
 %files -n aurora-system-fixes
+%dir %{_userunitdir}/app-org.kde.kalendarac@autostart.service.d
+%{_userunitdir}/app-org.kde.kalendarac@autostart.service.d/50-aurora-calendar.conf
+%{_userunitdir}/aurora-first-calendar.path
 %dir %{_unitdir}/malcontent-*.service.d
 %{_unitdir}/malcontent-*.service.d/50-aurora-signal.conf
 %dir %{_userunitdir}/drkonqi-*.d
@@ -124,6 +131,9 @@ install -Dm755 %{SOURCE114} %{buildroot}%{_libexecdir}/aurora-release/firewalld-
 %{_tmpfilesdir}/plasma-setup-xdg-autostart.conf
 
 %changelog
+* Sun Dec 27 2026 Ryan Murray <ryan@aurorasilicon.org> - 45-13
+- Defer Calendar Reminders on a fresh profile until the first use of Akonadi.
+
 * Tue Dec 22 2026 Ryan Murray <ryan@aurorasilicon.org> - 45-12
 - Protect gnome-shell and plasma-desktop from removal, as Fedora's Workstation
   and KDE identities do. This package replaces them without their dnf
