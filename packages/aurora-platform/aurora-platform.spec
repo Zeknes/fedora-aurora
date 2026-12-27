@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 100%{?dist}
+Release: 101%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -344,6 +344,7 @@ if [ -S /run/udev/control ] && ! systemd-detect-virt -q --chroot; then
   udevadm control --reload >/dev/null 2>&1 || :
   udevadm trigger --action=add --subsystem-match=accel >/dev/null 2>&1 || :
   udevadm trigger --action=add --subsystem-match=i2c-dev >/dev/null 2>&1 || :
+  %{_libexecdir}/aurora/aurora-wake-for-network >/dev/null 2>&1 || :
 fi
 # Fedora's flicker-free GRUB output, once per system; see the script.
 %{_libexecdir}/aurora/aurora-grub-console || :
@@ -501,6 +502,12 @@ fi
 %{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
 
 %changelog
+* Mon Dec 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-101
+- 63-aurora-wake-for-network.rules: trigger on power_supply add as well as
+  change and on USB-PD supplies (ATTR{type}=="Mains|USB") so boot probe order
+  and USB-C PD negotiation cannot leave WoWLAN out of sync with adapter state;
+  apply aurora-wake-for-network in %%posttrans core.
+
 * Wed Dec 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-100
 - Keep the driver of Intel eGPUs (xe), which Linux 7.4 builds, out of the
   image's initrd, like those for AMD and NVIDIA.
