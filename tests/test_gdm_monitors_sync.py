@@ -5,6 +5,7 @@ import importlib.util
 import os
 from pathlib import Path
 import pwd
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,12 +35,51 @@ class GdmMonitorsSyncTests(unittest.TestCase):
         gdm_drop = (PKG / '60-aurora-gdm-monitors-sync-gdm.conf').read_text()
         self.assertIn('ExecStartPre=-/usr/libexec/aurora-gdm-monitors-sync', gdm_drop)
         user_drop = (PKG / '60-aurora-gdm-monitors-sync-user.conf').read_text()
-        self.assertIn('ExecStartPre=+-/usr/libexec/aurora-gdm-monitors-sync --uid %i', user_drop)
-        self.assertIn('ExecStopPost=+-/usr/libexec/aurora-gdm-monitors-sync --from-uid %i', user_drop)
+        user_lines = user_drop.splitlines()
+        self.assertIn('Wants=aurora-gdm-monitors-sync-logout@%i.service', user_lines)
+        self.assertIn('ExecStartPre=+-/usr/libexec/aurora-gdm-monitors-sync --uid %i', user_lines)
+        self.assertFalse(any(line.startswith('ExecStopPost=') for line in user_lines))
+
+        logout_unit = (PKG / 'aurora-gdm-monitors-sync-logout@.service').read_text()
+        logout_lines = logout_unit.splitlines()
+        self.assertIn('BindsTo=user@%i.service', logout_lines)
+        self.assertIn('After=user@%i.service', logout_lines)
+        self.assertIn('Type=oneshot', logout_lines)
+        self.assertIn('RemainAfterExit=yes', logout_lines)
+        self.assertIn('ExecStart=/usr/bin/true', logout_lines)
+        self.assertIn('ExecStop=-/usr/libexec/aurora-gdm-monitors-sync --from-uid %i', logout_lines)
+        self.assertFalse(any(line.startswith('User=') for line in logout_lines))
+
         spec = (PKG / 'aurora-platform.spec').read_text()
         self.assertIn('aurora-gdm-monitors-sync', spec)
         self.assertIn('gdm.service.d/60-aurora-gdm-monitors-sync.conf', spec)
         self.assertIn('user@.service.d/60-aurora-gdm-monitors-sync.conf', spec)
+        self.assertIn('aurora-gdm-monitors-sync-logout@.service', spec)
+
+        if shutil.which('systemd-analyze'):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                sysdir = root / 'usr/lib/systemd/system'
+                (sysdir / 'user@.service.d').mkdir(parents=True)
+                (root / 'usr/bin').mkdir(parents=True)
+                (root / 'usr/libexec').mkdir(parents=True)
+                (sysdir / 'user@.service').write_text(
+                    '[Unit]\nDescription=User Manager for UID %i\n\n'
+                    '[Service]\nUser=%i\nExecStart=/usr/bin/true\n',
+                )
+                for stub in ('sysinit.target', 'basic.target', 'shutdown.target', 'system.slice', '-.slice'):
+                    (sysdir / stub).write_text('[Unit]\nDefaultDependencies=no\n')
+                (sysdir / 'user@.service.d/60-aurora-gdm-monitors-sync.conf').write_text(user_drop)
+                (sysdir / 'aurora-gdm-monitors-sync-logout@.service').write_text(logout_unit)
+                for exe in (root / 'usr/bin/true', root / 'usr/libexec/aurora-gdm-monitors-sync'):
+                    exe.write_text('#!/bin/sh\nexit 0\n')
+                    exe.chmod(0o755)
+                res = subprocess.run(
+                    ['systemd-analyze', f'--root={root}', '--man=no', 'verify',
+                     'aurora-gdm-monitors-sync-logout@1000.service', 'user@1000.service'],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def test_validates_xml_and_rejects_unsafe_inputs(self):
         uid = os.getuid()

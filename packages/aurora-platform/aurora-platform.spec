@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 100%{?dist}
+Release: 101%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -90,6 +90,7 @@ Source166: 90-aurora-egpu-initrd.conf
 Source167: 04-iscsi
 Source168: aurora-install-keys
 Source169: aurora-install-keys.service
+Source170: aurora-gdm-monitors-sync-logout@.service
 
 %description
 Aurora Apple Silicon hardware stack.
@@ -308,6 +309,7 @@ install -Dm644 %{SOURCE156} %{buildroot}%{_sysconfdir}/dconf/db/gdm.d/locks/60-a
 install -Dm755 %{SOURCE157} %{buildroot}%{_libexecdir}/aurora-gdm-monitors-sync
 install -Dm644 %{SOURCE158} %{buildroot}%{_unitdir}/gdm.service.d/60-aurora-gdm-monitors-sync.conf
 install -Dm644 %{SOURCE159} %{buildroot}%{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
+install -Dm644 %{SOURCE170} %{buildroot}%{_unitdir}/aurora-gdm-monitors-sync-logout@.service
 install -Dm644 %{SOURCE127} %{buildroot}%{_unitdir}/aurora-power-defaults.service
 # Wanted by sysinit.target itself: a preset would not reach Macs that
 # already have aurora-platform-core. ConditionFirmware skips machines that
@@ -499,8 +501,15 @@ fi
 %dir %{_unitdir}/gdm.service.d
 %{_unitdir}/gdm.service.d/60-aurora-gdm-monitors-sync.conf
 %{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
+%{_unitdir}/aurora-gdm-monitors-sync-logout@.service
 
 %changelog
+* Sun Dec 27 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-101
+- aurora-gnome-topbar: move the user-logout monitors.xml sync from
+  user@.service ExecStopPost to a root aurora-gdm-monitors-sync-logout@.service
+  template unit so closing the GDM dynamic greeter session no longer logs a
+  USER credential lookup failure.
+
 * Wed Dec 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-100
 - Keep the driver of Intel eGPUs (xe), which Linux 7.4 builds, out of the
   image's initrd, like those for AMD and NVIDIA.
