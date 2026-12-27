@@ -1,6 +1,6 @@
 Name:    kwin
 Version: 6.8.4
-Release: 3%{?dist}.aurora8
+Release: 3%{?dist}.aurora9
 Summary: KDE Window manager
 
 License: BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND GPL-2.0-only AND GPL-2.0-or-later AND GPL-3.0-only AND GPL-3.0-or-later AND LGPL-2.0-only AND LGPL-2.0-or-later AND LGPL-2.1-only AND LGPL-2.1-or-later AND LGPL-3.0-only AND (GPL-2.0-only OR GPL-3.0-only) AND (LGPL-2.1-only OR LGPL-3.0-only) AND MIT
@@ -43,6 +43,8 @@ Patch8: 0008-perceived-brightness.patch
 Patch9: 0009-hdr-not-offered.patch
 # Fullscreen windows go straight to an sRGB or P3 panel with the EDID profile too
 Patch10: 0010-edid-standard-primaries.patch
+# Start the default Plasma keyboard on demand on desktops without touch or pen input.
+Patch11: 0011-plasma-keyboard-on-demand.patch
 
 
 # Base
@@ -323,6 +325,9 @@ sed -i \
 
 
 %changelog
+* Sun Dec 27 2026 Ryan Murray <ryan@aurorasilicon.org> - 6.8.4-3.aurora9
+- Start Plasma Keyboard on demand when no touch or pen device is present.
+
 * Thu Dec 24 2026 DjDeveloperr <43033058+DjDeveloperr@users.noreply.github.com> - 6.8.4-3.aurora8
 - Show fullscreen windows without compositing on sRGB panels that use the
   built-in (EDID) color profile
