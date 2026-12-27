@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 102%{?dist}
+Release: 103%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -502,6 +502,10 @@ fi
 %{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
 
 %changelog
+* Sun Dec 27 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-103
+- Bring back 44-101 and 44-102 on top of 44-100. The earlier 44-102 lacked the
+  change of 44-100.
+
 * Fri Dec 25 2026 Dj <43033058+DjDeveloperr@users.noreply.github.com> - 44-102
 - Apply the session.slice memory limits after 99-uresourced.conf at login.
 
