@@ -2,6 +2,8 @@
 """The generic image initramfs leaves the PCIe eGPU DRM drivers and their firmware out."""
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,14 +24,40 @@ PCIE_GPU_DRIVERS = {
 }
 
 
-def omitted():
-    words = []
-    for value in re.findall(r'^omit_drivers\+="([^"]*)"', CONF.read_text(), re.M):
-        words += value.split()
-    return set(words)
+def omitted(*bound, hostonly='yes', override='', confdir='', sysroot='', existing=''):
+    with tempfile.TemporaryDirectory() as tmp:
+        pci = Path(tmp) / 'pci'
+        for card, driver in enumerate(bound):
+            (pci / driver / f'0000:0{card}:00.0/drm/card{card}').mkdir(parents=True)
+        conf = CONF.read_text().replace('/sys/bus/pci/drivers/', f'"{pci}"/')
+        result = subprocess.run(
+            ['bash', '-euc', conf + '\nprintf "%s" "$omit_drivers"'],
+            env=dict(hostonly=hostonly, hostonly_l=override, add_confdir=confdir,
+                     dracutsysrootdir=sysroot, omit_drivers=existing),
+            text=True, capture_output=True, check=True)
+        return set(result.stdout.split())
 
 
 class InitrdEgpuOmit(unittest.TestCase):
+    def test_hostonly_permits_the_bound_driver_for_the_display(self):
+        for driver in ('amdgpu', 'radeon', 'nouveau'):
+            with self.subTest(driver=driver):
+                self.assertEqual(omitted(driver), omitted() - {driver})
+        self.assertEqual(omitted('amdgpu', 'nouveau'), {'radeon', 'xe'})
+        self.assertEqual(omitted('radeon', hostonly='no', override='yes'),
+                         omitted() - {'radeon'})
+
+    def test_generic_images_ignore_the_build_hosts_gpu(self):
+        self.assertEqual(omitted('amdgpu', override='no'), omitted())
+        self.assertEqual(omitted('amdgpu', hostonly='no'), omitted())
+        self.assertEqual(omitted('amdgpu', sysroot='/image'), omitted())
+        self.assertEqual(omitted('amdgpu', confdir='/usr/lib/kdump/dracut.conf.d'), omitted())
+
+    def test_no_new_drivers_or_override_of_local_omissions(self):
+        self.assertEqual(omitted('xe', 'nvidia', 'appledrm'), omitted())
+        self.assertEqual(omitted('amdgpu', existing=' amdgpu test_driver '),
+                         omitted() | {'test_driver'})
+
     def test_every_pcie_gpu_driver_the_kernel_builds_is_omitted(self):
         config = CONFIG.read_text()
         built = {module for symbol, module in PCIE_GPU_DRIVERS.items()
