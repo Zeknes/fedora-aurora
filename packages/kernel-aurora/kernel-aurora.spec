@@ -1,9 +1,9 @@
 # aurora-silicon/linux compiles the kernel once for every distribution
 # (.github/workflows/kernel-dist.yml there). This recipe packages that build:
 # uname -r, the modules and their signatures are the same on each of them.
-# The published build of this commit, dist-release-7.4.0-aurora22:
-%global commit de3d42b76e4f3aaf6b47159955504a79853859b9
-%global krel 7.4.0-aurora22
+# The published build of this commit, dist-release-7.4.0-aurora23:
+%global commit de44ed1a3c768f25f2899b4353a489be36b47dbf
+%global krel 7.4.0-aurora23
 %global debug_package %{nil}
 # rpm's strip passes would rewrite each .ko and drop its signature, so they are
 # off; %%check verifies the signatures.
@@ -23,7 +23,7 @@
 Name: kernel-aurora
 Version: 7.4.0
 # aurora<build>.<packaging>: the second number is this recipe's own.
-Release: aurora22.1%{?dist}
+Release: aurora23.1%{?dist}
 Summary: Aurora kernel for Apple Silicon Macs
 License: GPL-2.0-only
 URL: https://github.com/aurora-silicon/linux
@@ -284,6 +284,13 @@ fi
 %{_docdir}/aurora-userpages/
 
 %changelog
+* Sun Dec 27 2026 Aurora Silicon <hey@djdev.me> - 7.4.0-aurora23.1
+- Linux 7.4, from aurora-silicon/linux at de44ed1.
+- The fans of the 14-inch MacBook Pro with M2 Pro start in time under
+  heavy load, and both M2 Pro models use their own temperature sensors.
+- Many fixes for sleep, graphics, displays and Wi-Fi.
+- Add drivers for more USB, Thunderbolt and SD devices.
+
 * Sat Dec 26 2026 Aurora Silicon <hey@djdev.me> - 7.4.0-aurora22.1
 - Linux 7.4, from aurora-silicon/linux at de3d42b.
 - Package the kernel that aurora-silicon/linux builds once for every
