@@ -100,7 +100,7 @@ Name:           ffmpeg
 %global pkg_name %{name}%{?pkg_suffix}
 
 Version:        9.0.3
-Release:        1%{?dist}.aurora1
+Release:        1%{?dist}.aurora3
 Summary:        A complete solution to record, convert and stream audio and video
 License:        GPL-3.0-or-later
 URL:            https://ffmpeg.org/
@@ -114,6 +114,9 @@ Source21:       enable_encoders
 Source22:       ffmpeg-first-packet-headers.patch
 Source23:       ffmpeg-v4l2-early-eof.patch
 Source24:       ffmpeg-v4l2-output-color.patch
+Source25:       ffmpeg-v4l2-mjpeg-decoder.patch
+Source26:       ffmpeg-v4l2-mjpeg-encoder.patch
+Source27:       ffmpeg-v4l2-mjpeg-size-change.patch
 
 # Fixes for reduced codec selection on free build
 Patch1:         ffmpeg-codec-choice.patch
@@ -717,6 +720,9 @@ This build includes native H.264 and HEVC decoding and Aurora's V4L2 codecs.
 %{__patch} -p1 --fuzz=0 --no-backup-if-mismatch < %{SOURCE22}
 %{__patch} -p1 --fuzz=0 --no-backup-if-mismatch < %{SOURCE23}
 %{__patch} -p1 --fuzz=0 --no-backup-if-mismatch < %{SOURCE24}
+%{__patch} -p1 --fuzz=0 --no-backup-if-mismatch < %{SOURCE25}
+%{__patch} -p1 --fuzz=0 --no-backup-if-mismatch < %{SOURCE26}
+%{__patch} -p1 --fuzz=0 --no-backup-if-mismatch < %{SOURCE27}
 install -m 0644 %{SOURCE20} enable_decoders
 install -m 0644 %{SOURCE21} enable_encoders
 # fix -O3 -g in host_cflags
@@ -982,9 +988,10 @@ for i in H264 HEVC; do
     done
 done
 %endif
-# Aurora: the ProRes V4L2 mem2mem codecs (Patch902) are built
+# Aurora: the ProRes and MJPEG V4L2 mem2mem codecs (Patch902, Source25-26) are built
 for i in DECODER ENCODER; do
     grep -q "#define CONFIG_PRORES_V4L2M2M_${i} 1" config_components.h
+    grep -q "#define CONFIG_MJPEG_V4L2M2M_${i} 1" config_components.h
 done
 %if %{with freeworld_lavc} || %{without all_codecs}
 (
@@ -998,6 +1005,7 @@ done
     done
     for direction in DECODER ENCODER; do
         grep -q "#define CONFIG_PRORES_V4L2M2M_${direction} 1" config_components.h
+        grep -Fxq "#define CONFIG_MJPEG_V4L2M2M_${direction} 1" config_components.h
     done
 )
 %endif
@@ -1041,6 +1049,13 @@ rm -rf %{buildroot}%{_datadir}
 
 
 %changelog
+* Mon Dec 28 2026 David Tal <95068538+tuxpepe1893@users.noreply.github.com> - 9.0.3-1.aurora3
+- Require both CONFIG_MJPEG_V4L2M2M_DECODER and CONFIG_MJPEG_V4L2M2M_ENCODER
+  in the secondary freeworld/codec_source verification check on Fedora 45.
+
+* Thu Dec 24 2026 BL3IP <230514768+BL3IP@users.noreply.github.com> - 9.0.3-1.aurora2
+- Add the mjpeg_v4l2m2m decoder and encoder for the JPEG engines.
+
 * Tue Dec 22 2026 DjDeveloperr <hey@djdev.me> - 9.0.3-1.aurora1
 - Rebase onto Fedora's ffmpeg-9.0.3-1 security update, retaining the Aurora
   V4L2, ProRes, muxing and Vulkan patches.

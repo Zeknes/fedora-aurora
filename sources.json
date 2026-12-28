@@ -1,4 +1,64 @@
 {
+  "android-translation-layer": {
+    "repository": "https://gitlab.com/android_translation_layer/android_translation_layer",
+    "version": "0.20261212git2db8158",
+    "commit": "2db81583224fa23503ef38ada9dcc25340a5652a",
+    "source_url": "https://gitlab.com/android_translation_layer/android_translation_layer/-/archive/2db81583224fa23503ef38ada9dcc25340a5652a/android_translation_layer-2db81583224fa23503ef38ada9dcc25340a5652a.tar.gz",
+    "archive_file": "android_translation_layer-2db81583224fa23503ef38ada9dcc25340a5652a.tar.gz",
+    "sha256": "f6545f2807726971bff6e6c64bad014f0b4236c822dbc01c90db541a858f1162",
+    "archive_root": "android_translation_layer-2db81583224fa23503ef38ada9dcc25340a5652a",
+    "extra_sources": {
+      "art-standalone": {
+        "commit": "381138f574985b593eaaa64ad5660cfc4040d4b4",
+        "source_url": "https://gitlab.com/android_translation_layer/art_standalone/-/archive/381138f574985b593eaaa64ad5660cfc4040d4b4/art_standalone-381138f574985b593eaaa64ad5660cfc4040d4b4.tar.gz",
+        "archive_file": "art_standalone-381138f574985b593eaaa64ad5660cfc4040d4b4.tar.gz",
+        "sha256": "1db6a4556ffac6d7e19a6249bab76904b582203989de85cfcd4052898e133b91",
+        "archive_root": "art_standalone-381138f574985b593eaaa64ad5660cfc4040d4b4"
+      },
+      "bionic-translation": {
+        "commit": "764bd6c823fb1270dd1f19f4d23570fc7e4c7e43",
+        "source_url": "https://gitlab.com/android_translation_layer/bionic_translation/-/archive/764bd6c823fb1270dd1f19f4d23570fc7e4c7e43/bionic_translation-764bd6c823fb1270dd1f19f4d23570fc7e4c7e43.tar.gz",
+        "archive_file": "bionic_translation-764bd6c823fb1270dd1f19f4d23570fc7e4c7e43.tar.gz",
+        "sha256": "c881a782bb345f409f916e9cd15a235e8b14f34cfe94bb536895f741e89b3825",
+        "archive_root": "bionic_translation-764bd6c823fb1270dd1f19f4d23570fc7e4c7e43"
+      },
+      "vixl": {
+        "commit": "7b792dcee6250db405f7f692d3853786b4d2a92d",
+        "source_url": "https://codeload.github.com/Linaro/vixl/tar.gz/refs/tags/8.0.0",
+        "archive_file": "vixl-8.0.0.tar.gz",
+        "sha256": "6aebbebcd9b66686ea246b450af529e1fc50fe25209522cc9ab42beae2377d38",
+        "archive_root": "vixl-8.0.0"
+      },
+      "wolfssl": {
+        "commit": "e45c9bb894c69176b7c1b8c45aa04fbe258a3370",
+        "source_url": "https://codeload.github.com/wolfSSL/wolfssl/tar.gz/refs/tags/v5.9.6-stable",
+        "archive_file": "wolfssl-5.9.6-stable.tar.gz",
+        "sha256": "e22c032dd03c637f27907b56284d5f17cd3d811ec149fe25cefc6909179a56a2",
+        "archive_root": "wolfssl-5.9.6-stable"
+      },
+      "asm": {
+        "commit": "9.8",
+        "source_url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.8/asm-9.8.jar",
+        "archive_file": "asm-9.8.jar",
+        "sha256": "876eab6a83daecad5ca67eb9fcabb063c97b5aeb8cf1fca7a989ecde17522051",
+        "redistribute_source": false
+      },
+      "asm-tree": {
+        "commit": "9.8",
+        "source_url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-tree/9.8/asm-tree-9.8.jar",
+        "archive_file": "asm-tree-9.8.jar",
+        "sha256": "14b7880cb7c85eed101e2710432fc3ffb83275532a6a894dc4c4095d49ad59f1",
+        "redistribute_source": false
+      },
+      "java-getopt": {
+        "commit": "1.0.13",
+        "source_url": "https://repo.maven.apache.org/maven2/gnu/getopt/java-getopt/1.0.13/java-getopt-1.0.13.jar",
+        "archive_file": "java-getopt-1.0.13.jar",
+        "sha256": "f09dc6369ffc4fe4362cbd49b6ac6c4a7471375ac5d884c71b0a625a889c38c4",
+        "redistribute_source": false
+      }
+    }
+  },
   "aurora-firmware-refresh": {
     "repository": "https://github.com/aurora-silicon/aurora-installer",
     "commit": "8d200571a43064aa2e970727745671205d654729",
@@ -9,20 +69,14 @@
   },
   "kernel-aurora": {
     "repository": "https://github.com/aurora-silicon/linux",
-    "commit": "ecd83d78d58a70bf88fe002b3defbcd6675d9f55",
-    "version": "7.3.0",
-    "source_url": "https://codeload.github.com/aurora-silicon/linux/tar.gz/ecd83d78d58a70bf88fe002b3defbcd6675d9f55",
-    "archive_root": "linux-ecd83d78d58a70bf88fe002b3defbcd6675d9f55",
-    "sha256": "410f563dafabc590f09942070bb5637940709626e5034b404d5b456bb82d0b9b",
-    "extra_sources": {
-      "apfs": {
-        "repository": "https://github.com/aurora-silicon/apfs",
-        "commit": "ceffd9e0f3ac4c07498fd773531749d392705839",
-        "source_url": "https://codeload.github.com/aurora-silicon/apfs/tar.gz/ceffd9e0f3ac4c07498fd773531749d392705839",
-        "archive_root": "apfs-ceffd9e0f3ac4c07498fd773531749d392705839",
-        "sha256": "138bf3b1863b1ee7ff0784f17e573d1835533027404510cd8df4a3a700170017"
-      }
-    }
+    "commit": "19fb5b8d384197fb79d5b9ac36ca65694627e953",
+    "version": "7.4.0",
+    "source_url": "https://codeload.github.com/aurora-silicon/linux/tar.gz/19fb5b8d384197fb79d5b9ac36ca65694627e953",
+    "archive_root": "linux-19fb5b8d384197fb79d5b9ac36ca65694627e953",
+    "sha256": "ee4da0ce45edb8f043ce6a4a761a40da254290d245bcde944e4b0eac5d26c29e",
+    "payload_release": "7.4.0-aurora26",
+    "payload_url": "https://github.com/aurora-silicon/linux/releases/download/dist-release-7.4.0-aurora26/kernel-dist-7.4.0-aurora26.tar.xz",
+    "payload_sha256": "f9c5745e135c3329fb27402781ff3f0cdd1dc22cb297f54b0e90d0b945481a38"
   },
   "aura": {
     "repository": "https://github.com/aurora-silicon/aura",
@@ -181,11 +235,11 @@
   },
   "aurora-firstboot": {
     "repository": "https://github.com/aurora-silicon/aurora-platform",
-    "commit": "3ef4cd0df1703c17966f24f92a19431f85c492e9",
+    "commit": "b881c78738bfc86b70929f3ac7a5fef04665609d",
     "version": "0.1.13",
-    "source_url": "https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/3ef4cd0df1703c17966f24f92a19431f85c492e9",
-    "archive_root": "aurora-platform-3ef4cd0df1703c17966f24f92a19431f85c492e9",
-    "sha256": "e2bbbcc308991b922ee8e2f022c1be03e7b745a1a2557156cbcdedeab3c7bbff"
+    "source_url": "https://codeload.github.com/aurora-silicon/aurora-platform/tar.gz/b881c78738bfc86b70929f3ac7a5fef04665609d",
+    "archive_root": "aurora-platform-b881c78738bfc86b70929f3ac7a5fef04665609d",
+    "sha256": "041919bd19148398e7aa9e63bc44ba07329ba3e1112a0408c18616dd97ceb030"
   },
   "aurora-cec": {
     "repository": "https://github.com/aurora-silicon/aurora-platform",
@@ -631,19 +685,19 @@
   },
   "aurora-speaker-upgrade": {
     "repository": "https://github.com/aurora-silicon/speakerguardd",
-    "commit": "44cb645c152a8353e6ef0615afc1bdb7af76b529",
+    "commit": "2be6c1831cd503a1f8ff9d3e816c35935c02aeaa",
     "version": "0.1",
-    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/44cb645c152a8353e6ef0615afc1bdb7af76b529",
-    "archive_root": "speakerguardd-44cb645c152a8353e6ef0615afc1bdb7af76b529",
-    "sha256": "448ad25d277788d14841bff821fb44366966b8fe1cc0bc772c1fbd32a2431b66"
+    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/2be6c1831cd503a1f8ff9d3e816c35935c02aeaa",
+    "archive_root": "speakerguardd-2be6c1831cd503a1f8ff9d3e816c35935c02aeaa",
+    "sha256": "aa2ff32c7d2dcf9c9289abf7af7db34edf136c06dd4902dac9251396021bd7cf"
   },
   "speakerguardd-v2": {
     "repository": "https://github.com/aurora-silicon/speakerguardd",
-    "commit": "44cb645c152a8353e6ef0615afc1bdb7af76b529",
+    "commit": "2be6c1831cd503a1f8ff9d3e816c35935c02aeaa",
     "version": "1.0.0-alpha.2",
-    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/44cb645c152a8353e6ef0615afc1bdb7af76b529",
-    "archive_root": "speakerguardd-44cb645c152a8353e6ef0615afc1bdb7af76b529",
-    "sha256": "448ad25d277788d14841bff821fb44366966b8fe1cc0bc772c1fbd32a2431b66"
+    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/2be6c1831cd503a1f8ff9d3e816c35935c02aeaa",
+    "archive_root": "speakerguardd-2be6c1831cd503a1f8ff9d3e816c35935c02aeaa",
+    "sha256": "aa2ff32c7d2dcf9c9289abf7af7db34edf136c06dd4902dac9251396021bd7cf"
   },
   "aurora-sep-luks": {
     "repository": "https://github.com/aurora-silicon/aurora-sep-userspace",
