@@ -20,7 +20,7 @@
 
 Name:          mutter
 Version:       51.2
-Release:       7%{?dist}.aurora
+Release:       8%{?dist}.aurora
 Summary:       Window and compositing manager based on Clutter
 
 # Automatically converted from old format: GPLv2+ - review is highly recommended.
@@ -78,7 +78,6 @@ Patch44:       0044-kms-Support-asynchronous-page-flips.patch
 Patch45:       0045-onscreen-native-Flip-asynchronously-when-the-view-te.patch
 Patch46:       0046-tests-Add-tearing-control-tests.patch
 Patch47:       0047-wayland-activation-Add-honor-activation-focus-to-foc.patch
-Patch48:       0048-prefs-Default-check-alive-timeout-to-20-seconds.patch
 Patch49:       0049-wayland-Add-the-ext-session-lock-v1-protocol.patch
 Patch50:       0050-wayland-Implement-ext-session-lock-v1.patch
 Patch51:       0051-wayland-keyboard-Let-the-event-handlers-focus-a-newl.patch
@@ -371,6 +370,9 @@ xvfb-run -a meson test -C %{_vpath_builddir} --no-rebuild --print-errorlogs --nu
 %{_libexecdir}/mutter-devkit
 
 %changelog
+* Mon Dec 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.2-8.aurora
+- Restore the upstream five-second default for unresponsive windows.
+
 * Tue Dec 22 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.2-7.aurora
 - Don't redraw without a pause while an external VRR display is off and an
   animation runs.
