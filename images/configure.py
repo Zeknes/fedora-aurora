@@ -49,6 +49,8 @@ PACKAGES = {
         # The tg3 driver needs tigon/tg357766.bin for BCM57766 Ethernet.
         "linux-firmware",
         "amd-gpu-firmware", "intel-gpu-firmware", "nvidia-gpu-firmware",
+        # USB Wi-Fi adapters work when plugged in, also as the only way online.
+        "mt7xxx-firmware", "realtek-firmware",
         # Flatpak apps load GL and Vulkan from the runtime's GL extension, not
         # the host: without GL.aurora they run Flathub's GL.default Mesa.
         "aurora-flatpak-gl",
@@ -94,8 +96,8 @@ STOCK_FIRMWARE = [
     "intel-audio-firmware", "intel-npu-firmware",
     "iwlbluetooth-firmware", "iwlegacy-firmware", "iwlwifi-dvm-firmware",
     "iwlwifi-mld-firmware", "iwlwifi-mvm-firmware", "libertas-firmware",
-    "mt7xxx-firmware", "nxpwireless-firmware",
-    "qcom-firmware", "qcom-wwan-firmware", "realtek-firmware", "tiwilink-firmware",
+    "nxpwireless-firmware",
+    "qcom-firmware", "qcom-wwan-firmware", "tiwilink-firmware",
 ]
 EXCLUDED = {
     "components/base.xml": ("Common", STOCK_FIRMWARE),
@@ -385,6 +387,25 @@ if [[ -f /usr/lib/systemd/system/gdm.service &&
       ! -f /usr/share/gnome-session/sessions/gnome-initial-setup.session ]]; then
     echo 'GNOME images must create the owner with GNOME Initial Setup' >&2
     exit 1
+fi
+# GDM gives GNOME Initial Setup a temporary user and needs only its group, which
+# is all GNOME's own package adds. Fedora's adds a real user of the same name:
+# the first session then runs with the wrong user ID and fails, and the text
+# console shows until GDM has started a second one.
+if grep -Eqs '^u!? +gnome-initial-setup ' /usr/lib/sysusers.d/gnome-initial-setup.conf; then
+    mkdir -p /etc/sysusers.d /etc/tmpfiles.d
+    echo 'g gnome-initial-setup -' >/etc/sysusers.d/gnome-initial-setup.conf
+    echo 'd /var/lib/gnome-initial-setup 0755 root gnome-initial-setup -' \
+        >/etc/tmpfiles.d/gnome-initial-setup.conf
+    if grep -q '^gnome-initial-setup:' /etc/passwd; then
+        userdel gnome-initial-setup
+    fi
+    systemd-sysusers gnome-initial-setup.conf
+    if grep -q '^gnome-initial-setup:' /etc/passwd ||
+       ! grep -q '^gnome-initial-setup:' /etc/group; then
+        echo 'GNOME Initial Setup must have a group and no user of its own' >&2
+        exit 1
+    fi
 fi
 if [[ -f /usr/lib/systemd/system/gdm.service ]] && ! rpm -q gnome-extensions-app >/dev/null; then
     echo 'GNOME images must ship gnome-extensions-app' >&2

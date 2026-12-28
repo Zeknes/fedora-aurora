@@ -132,6 +132,17 @@ class SpecTests(unittest.TestCase):
         for spec in (d / 'aurora-release.spec', d / 'f45' / 'aurora-release.spec'):
             with self.subTest(spec=str(spec.relative_to(ROOT))):
                 self.assertRegex(spec.read_text(), r'(?m)^Conflicts: fedora-asahi-remix-release-identity$')
+    def test_release_protects_the_desktop_from_removal(self):
+        # Fedora's Workstation and KDE identities do this in their own
+        # /etc/dnf/protected.d files; aurora-release replaces both.
+        d = ROOT / 'packages' / 'aurora-release'
+        self.assertEqual((d / 'aurora-desktop-protected.conf').read_text(), 'gnome-shell\nplasma-desktop\n')
+        for spec in (d / 'aurora-release.spec', d / 'f45' / 'aurora-release.spec'):
+            with self.subTest(spec=str(spec.relative_to(ROOT))):
+                text = spec.read_text()
+                self.assertRegex(text, r'(?m)^Source118: aurora-desktop-protected\.conf$')
+                self.assertIn('install -Dm644 %{SOURCE118} %{buildroot}%{_sysconfdir}/dnf/protected.d/aurora-desktop.conf\n', text)
+                self.assertIn('\n%config(noreplace) %{_sysconfdir}/dnf/protected.d/aurora-desktop.conf\n', text.split('%files', 1)[1])
     def test_fedora44_tells_each_user_once_to_upgrade(self):
         d = ROOT / 'packages' / 'aurora-release'
         self.assertIn('fedora45-notice', (d / 'aurora-release.spec').read_text())
@@ -485,8 +496,21 @@ class SpecTests(unittest.TestCase):
         self.assertIn('/lib/dracut/modules.d/91aurora-usb4/module-setup.sh', text)
         core_files = text.split('%files core', 1)[1].split('%changelog', 1)[0]
         self.assertIn('%{_prefix}/lib/dracut/modules.d/91aurora-usb4/', core_files)
-        config = (ROOT / 'packages' / 'kernel-aurora' / 'config').read_text()
+        config = (ROOT / 'packages' / 'kernel-aurora' / 'required-config').read_text()
         self.assertIn('CONFIG_USB4_APPLE_SOC=m', config.splitlines())
+    def test_kernel_mesa_floor_has_the_epoch_of_each_release(self):
+        # Fedora 45's Mesa has an epoch and Fedora 44's has none. Without it in
+        # the kernel's Conflicts, every Fedora 45 Mesa counts as newer.
+        kernel = (ROOT / 'packages/kernel-aurora/kernel-aurora.spec').read_text()
+        block = re.search(r'(?ms)^%if 0%\{\?fedora\} >= 45\n(Conflicts: mesa.*?)^%else\n(.*?)^%endif', kernel)
+        new, old = block.groups() if block else (kernel, kernel)
+        for floors, recipe in ((old, 'mesa-aurora.spec'), (new, 'f45/mesa-aurora.spec')):
+            mesa = (ROOT / 'packages/mesa-aurora' / recipe).read_text()
+            epoch = re.search(r'(?m)^Epoch: (\d+)$', mesa)
+            prefix = f'{epoch[1]}:' if epoch else ''
+            for package in ('dri', 'vulkan'):
+                with self.subTest(recipe=recipe, package=package):
+                    self.assertRegex(floors, rf'(?m)^Conflicts: mesa-aurora-{package}-drivers < {prefix}27\.0\.0-10$')
     def test_initramfs_coldplugs_the_display_first(self):
         # F45's initramfs pivots before udev reaches the display; a pre-trigger
         # hook queues it (and its suppliers) ahead of systemd-udev-trigger.
@@ -1302,7 +1326,7 @@ class SpecTests(unittest.TestCase):
         self.assertIn('%{_mandir}/man8/aurora-speaker-stack.8*', audio)
         self.assertIn('aurora-speaker-stack migrate --on-upgrade', audio)
         upgrade = (ROOT / 'packages/aurora-speaker-upgrade/aurora-speaker-upgrade.spec').read_text()
-        self.assertRegex(upgrade, r'(?m)^Requires: speakerguardd-v2 >= 1\.0\.0~alpha\.2-0\.90$')
+        self.assertRegex(upgrade, r'(?m)^Requires: speakerguardd-v2 >= 1\.0\.0~alpha\.2-0\.96$')
         self.assertIn('%{_presetdir}/50-aurora-speaker-upgrade.preset', upgrade)
         preset = (ROOT / 'packages/aurora-speaker-upgrade/50-aurora-speaker-upgrade.preset').read_text()
         self.assertRegex(preset, r'(?m)^enable aurora-speaker-upgrade\.service$')
@@ -1333,7 +1357,8 @@ class SpecTests(unittest.TestCase):
         for releasever in ('44', '45'):
             self.assertIn(f'baseurl=https://aurorasilicon.org/fedora-aurora/{releasever}/testing/aarch64\n',
                           repo.replace('$releasever', releasever))
-        for line in ['gpgcheck=1', 'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-aurora', 'skip_if_unavailable=False']:
+        for line in ['gpgcheck=1', 'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-aurora', 'skip_if_unavailable=False',
+                     'metadata_expire=6h']:
             self.assertIn('\n' + line + '\n', repo)
         self.assertNotIn('repo_gpgcheck', repo)
         # The metadata signature is checked too. auto_import_local_keys
@@ -1378,7 +1403,8 @@ class SpecTests(unittest.TestCase):
         names = lists[0]
         self.assertEqual(names, sorted(set(names)))
         self.assertFalse([n for n in names if set(n) & set('*?[],')])
-        for fork in ['NetworkManager', 'gnome-control-center', 'gnome-settings-daemon', 'libavcodec-free', 'abrt']:
+        for fork in ['NetworkManager', 'gnome-control-center', 'gnome-settings-daemon', 'libavcodec-free', 'abrt',
+                     'plasma-desktop', 'sddm-breeze', 'liblsp-audio-pipewire']:
             self.assertIn(fork, names)
         # Aurora's own packages and renamed forks never collide with Fedora's names.
         self.assertFalse([n for n in names if n.startswith(('aurora-', 'kernel', 'mesa'))])
@@ -1621,11 +1647,22 @@ class SpecTests(unittest.TestCase):
         self.assertRegex(main, r'(?m)^Requires: aurora-userpages$')
         package = spec.split('%package -n aurora-userpages', 1)[1].split('%description -n aurora-userpages', 1)[0]
         self.assertNotIn('installonlypkg', package)
-        self.assertIn('\nmake -C tools/aurora-userpages\n', spec.split('%build', 1)[1].split('%install', 1)[0])
-        self.assertIn('install -Dm755 tools/aurora-userpages/userpages %{buildroot}%{_bindir}/userpages', spec)
+        self.assertIn('\nmake -C aurora-userpages/tools/aurora-userpages\n', spec.split('%build', 1)[1].split('%install', 1)[0])
+        self.assertIn('install -Dm755 aurora-userpages/tools/aurora-userpages/userpages %{buildroot}%{_bindir}/userpages', spec)
         files = spec.split('%files -n aurora-userpages', 1)[1].split('%changelog', 1)[0]
         self.assertIn('%{_bindir}/userpages\n', files)
         self.assertIn('%{_docdir}/aurora-userpages/\n', files)
+
+    def test_kernel_core_requires_its_matching_modules(self):
+        spec = (ROOT / 'packages' / 'kernel-aurora' / 'kernel-aurora.spec').read_text()
+        core = spec.split('%package core', 1)[1].split('%description core', 1)[0]
+        self.assertIn('Requires: kernel-aurora-modules-extra = %{version}-%{release}', core.splitlines())
+
+    def test_kernel_modules_require_the_usb_wifi_firmware(self):
+        # dnf never adds these for a Recommends: linux-firmware has one already.
+        spec = (ROOT / 'packages' / 'kernel-aurora' / 'kernel-aurora.spec').read_text()
+        package = spec.split('%package modules-extra', 1)[1].split('%description modules-extra', 1)[0]
+        self.assertRegex(package, r'(?m)^Requires: mt7xxx-firmware realtek-firmware$')
 
     def test_page_size_launcher_removes_the_old_user4k_argument_once(self):
         spec = (ROOT / 'packages' / 'kernel-aurora' / 'kernel-aurora.spec').read_text()
