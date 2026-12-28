@@ -2,12 +2,13 @@
 """Assemble the Fedora DNF metadata site for every channel and record state.
 
 GitHub Pages serves one site per repository, so every deployment publishes all
-channels: 44/testing/aarch64, 44/stable/aarch64 and 45/testing/aarch64. Each holds the exact
+populated channels (SLOTS), such as 45/testing/aarch64. Each holds the exact
 signed metadata of an immutable snapshot release (its RPMs stay at the
 release's URLs). A channel is the same signed bytes at another path, so
 promotion never re-signs anything. `assemble` authenticates the snapshots and
 writes the next channel state; `record` commits it after Pages accepted the
-site.
+site. `served` waits until the public site serves what was deployed: Pages
+reports success before every cache serves the new site (2026-12-16).
 """
 import argparse
 import datetime
@@ -19,6 +20,11 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
+import hashlib
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
@@ -29,14 +35,13 @@ import fedoralib  # noqa: E402
 
 CHANNELS = ('testing', 'stable', 'edge')
 SITE_BUDGET = 200_000_000
-SLOTS = {'testing': (44, 'testing'), 'stable': (44, 'stable'), '45/testing': (45, 'testing'),
+SLOTS = {'testing': (44, 'testing'), 'stable': (44, 'stable'),
+         '45/testing': (45, 'testing'), '45/stable': (45, 'stable'),
          'edge': (44, 'edge'), '45/edge': (45, 'edge')}
 
 
 def channel_key(channel, fedora=44):
     fedora = fedoralib.release(fedora)
-    if fedora == 45 and channel == 'stable':
-        raise ValueError('stable remains Fedora 44')
     return channel if fedora == 44 else f'{fedora}/{channel}'
 
 
@@ -164,6 +169,27 @@ def fetch_snapshot(repository, tag, channel, site, work, home, fingerprint, fedo
     return provenance
 
 
+def keep_previous_metadata(previous, target):
+    """Add the metadata files that previous's repomd.xml lists to target; return the names added.
+
+    Public caches serve repomd.xml for up to ten minutes after a deployment.
+    Without these files a client that gets the old index finds nothing behind
+    it, and dnf fails. The names carry the checksum, so nothing is replaced.
+    """
+    kept = []
+    for data in ET.parse(previous / 'repodata/repomd.xml').getroot().findall(f'{REPOMD_NS}data'):
+        href = data.find(f'{REPOMD_NS}location').get('href')
+        checksum = data.find(f'{REPOMD_NS}checksum').text.strip()
+        if not re.fullmatch(rf'repodata/{re.escape(checksum)}-[A-Za-z0-9_.-]+', href):
+            raise ValueError(f'{href}: the previous metadata is not named by its checksum')
+        if hashlib.sha256((previous / href).read_bytes()).hexdigest() != checksum:
+            raise ValueError(f'{href} does not match the previous repomd.xml')
+        if not (target / href).exists():
+            shutil.copyfile(previous / href, target / href)
+            kept.append(href)
+    return kept
+
+
 def verified_edge_sources(work, fedora):
     path = work / f'{fedora}-edge-download/edge-sources.json'
     sources = json.loads(path.read_text())
@@ -192,24 +218,25 @@ def live_repository(site_url, channel, work, home, fedora=44):
     return target
 
 
-def assemble(args):
+def assemble(args, *, auto_deploy_packages=None):
     repository = args.repository
     key = channel_key(args.channel, args.fedora_release)
     state = lib.load_channels(ROOT, repository)
     current = {channel: state['channels'].get(channel, {}).get('tag') for channel in SLOTS}
     tag = args.tag
     if args.channel == 'stable':
-        tag = tag or current['testing']
+        testing = channel_key('testing', args.fedora_release)
+        tag = tag or current[testing]
         if not tag:
-            raise SystemExit('Nothing is on testing to promote.')
-        served = lib.served_on(state, 'testing', 'tag', tag)
+            raise SystemExit(f'Nothing is on {testing} to promote.')
+        served = lib.served_on(state, testing, 'tag', tag)
         if not served:
-            raise SystemExit(f'{tag} has never been served on testing; promote only what testing users had.')
+            raise SystemExit(f'{tag} has never been served on {testing}; promote only what testing users had.')
         first = min(item['deployed_at'] for item in served)
         soaked = (datetime.datetime.now(datetime.timezone.utc)
                   - datetime.datetime.fromisoformat(first.replace('Z', '+00:00'))).total_seconds() / 3600
         if soaked < args.min_soak_hours:
-            raise SystemExit(f'{tag} has been on testing for {soaked:.1f} h; the minimum is {args.min_soak_hours} h.')
+            raise SystemExit(f'{tag} has been on {testing} for {soaked:.1f} h; the minimum is {args.min_soak_hours} h.')
     if not tag:
         raise SystemExit(f'A release tag is required for the {args.channel} channel.')
     if args.channel == 'edge':
@@ -227,6 +254,19 @@ def assemble(args):
     for slot, (fedora, channel) in SLOTS.items():
         if target[slot]:
             provenance[slot] = fetch_snapshot(repository, target[slot], channel, site, work, home, fingerprint, fedora)
+    kept = []
+    if current[key] and current[key] != tag:
+        earlier = work / 'previous'
+        served_path = f'{args.fedora_release}/{args.channel}/aarch64'
+        try:
+            fetch_snapshot(repository, current[key], args.channel, earlier / 'site', earlier, home, fingerprint,
+                           args.fedora_release)
+        except RuntimeError as error:
+            # Only a failed download raises this. A withdrawn snapshot must not
+            # block its replacement; a bad signature or checksum still does.
+            print(f'::warning::{current[key]} could not be downloaded, so its metadata files are not kept: {error}')
+        else:
+            kept = keep_previous_metadata(earlier / 'site' / served_path, site / served_path)
     if args.channel == 'edge':
         record = json.loads(Path(args.edge_train).read_text())
         named = ((record.get('distributions') or {}).get('fedora') or {}).get('snapshot')
@@ -246,16 +286,20 @@ def assemble(args):
         print(f'Edge {kind}: {tag} (adopted train {record.get("release")}, snapshot {named})')
     report = ''
     live = live_repository(args.site_url, args.channel, work, home, args.fedora_release)
+    if auto_deploy_packages is not None and (args.channel != 'testing' or live is None):
+        raise SystemExit('Automatic package selection requires a live Testing repository.')
     if live is not None:
         command = [sys.executable, str(ROOT / 'scripts/check-feed-versions.py'), '--old', str(live),
                    '--new', str(site / str(args.fedora_release) / args.channel / 'aarch64')]
+        if auto_deploy_packages is not None:
+            command.append('--auto-deploy-packages=' + auto_deploy_packages)
         if args.allow_downgrade:
             command.append('--allow-downgrade')
         checked = subprocess.run(command, capture_output=True, text=True)
         report = checked.stdout + checked.stderr
         if checked.returncode:
             print(report, file=sys.stderr)
-            raise SystemExit('The new snapshot would downgrade packages on this channel.')
+            raise SystemExit('The new snapshot failed channel checks. See the comparison above.')
     shutil.copyfile(ROOT / 'keys/RPM-GPG-KEY-aurora', site / 'RPM-GPG-KEY-aurora')
     shutil.copyfile(ROOT / 'keys/fingerprint.txt', site / 'fingerprint.txt')
     total = sum(path.stat().st_size for path in site.rglob('*') if path.is_file())
@@ -276,6 +320,8 @@ def assemble(args):
     Path(args.state_out).write_text(json.dumps(new_state, indent=2) + '\n')
     lines = [f'## {key}: {current[key] or "(none)"} -> {tag}', '']
     lines += [f'- {c}: `{target[c]}` (attestation: {provenance[c]})' for c in SLOTS if target[c]]
+    if kept:
+        lines += [f'- {len(kept)} metadata files of {current[key]} stay available for caches']
     lines += ['', '```', report.strip() or 'no live repository to compare', '```']
     print('\n'.join(lines))
 
@@ -290,6 +336,85 @@ def record(args):
     print(f'Recorded {entry["tag"]} on {key}.')
 
 
+REPOMD_NS = '{http://linux.duke.edu/metadata/repo}'
+
+
+def public_get(url, bust=False):
+    """GET url from the public site, or None on 404. bust asks past any cache."""
+    if not url.startswith('https://'):
+        raise SystemExit(f'refusing a URL that is not https: {url}')
+    headers = {'User-Agent': 'aurora-update-automation'}
+    if bust:
+        url += ('&' if '?' in url else '?') + f'served-check={time.time_ns()}'
+        headers.update({'Cache-Control': 'no-cache', 'Pragma': 'no-cache'})
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=120) as response:
+            return response.read()
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+
+
+def served_now(site, site_url, repodata, fetch):
+    """None when site_url serves site/repodata (a deployed repodata/ dir, relative) exactly; else why not."""
+    base = f'{site_url.rstrip("/")}/{repodata.parent.as_posix()}'
+    for name in ('repomd.xml', 'repomd.xml.asc'):
+        expected = (site / repodata / name).read_bytes()
+        for bust in (False, True):
+            url = f'{base}/repodata/{name}'
+            try:
+                answer = fetch(url, bust)
+            except (urllib.error.URLError, OSError) as error:
+                return f'cannot read {url}: {error}'
+            if answer != expected:
+                digest = hashlib.sha256(answer).hexdigest()[:16] if answer is not None else 'nothing'
+                return (f'{url} {"past the cache " if bust else ""}serves {digest}, '
+                        f'not {hashlib.sha256(expected).hexdigest()[:16]}')
+    root = ET.fromstring((site / repodata / 'repomd.xml').read_bytes())
+    for data in root.findall(f'{REPOMD_NS}data'):
+        href = data.find(f'{REPOMD_NS}location').get('href')
+        checksum = data.find(f'{REPOMD_NS}checksum')
+        if checksum is None or checksum.get('type') != 'sha256':
+            return f'{repodata}/repomd.xml lists {href} without a sha256 checksum'
+        url = f'{base}/{href}'
+        try:
+            answer = fetch(url, False)
+        except (urllib.error.URLError, OSError) as error:
+            return f'cannot read {url}: {error}'
+        if answer is None or hashlib.sha256(answer).hexdigest() != checksum.text.strip():
+            return f'{url} does not match the signed repomd.xml'
+    return None
+
+
+def served(site, site_url, wait=2700, interval=30, fetch=public_get, sleep=time.sleep, clock=time.monotonic):
+    """Wait until site_url serves every channel's signed metadata under site, and the files it lists."""
+    site = Path(site)
+    pending = sorted(path.parent.relative_to(site) for path in site.glob('*/*/aarch64/repodata/repomd.xml'))
+    if not pending:
+        raise SystemExit(f'{site} holds no channel metadata')
+    deadline = clock() + wait
+    done = {}
+    while True:
+        reasons = []
+        for repodata in pending:
+            if repodata in done:
+                continue
+            # The deployed copy's relative path is the path on the public site.
+            reason = served_now(site, site_url, repodata, fetch)
+            if reason is None:
+                done[repodata] = hashlib.sha256((site / repodata / 'repomd.xml').read_bytes()).hexdigest()
+                print(f'{repodata.parent}: the public site serves repomd.xml {done[repodata][:16]} and its files',
+                      file=sys.stderr)
+            else:
+                reasons.append(reason)
+        if not reasons:
+            return {str(path.parent): digest for path, digest in done.items()}
+        if clock() >= deadline:
+            raise SystemExit('the public site does not serve this deployment yet:\n' + '\n'.join(reasons))
+        sleep(interval)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--repository', default=os.environ.get('GITHUB_REPOSITORY', ''))
@@ -298,6 +423,7 @@ def main():
     build.add_argument('--fedora-release', type=int, choices=fedoralib.RELEASES, default=44)
     build.add_argument('--channel', choices=CHANNELS, required=True)
     build.add_argument('--tag', default='')
+    build.add_argument('--auto-deploy-packages', help='only deploy changes to these Testing RPM names')
     build.add_argument('--allow-downgrade', action='store_true')
     build.add_argument('--min-soak-hours', type=float, default=0.0)
     build.add_argument('--site', required=True)
@@ -305,6 +431,10 @@ def main():
     build.add_argument('--state-out', required=True)
     build.add_argument('--site-url', default='https://aurorasilicon.org/fedora-aurora')
     build.add_argument('--edge-train', help="aurora-distributions' adopted site/installer/edge-train.json")
+    check = commands.add_parser('served')
+    check.add_argument('--site', required=True, help='the deployed signed metadata (each repodata/ of the site)')
+    check.add_argument('--site-url', default='https://aurorasilicon.org/fedora-aurora')
+    check.add_argument('--wait', type=int, default=2700, help='how long to wait, in seconds')
     store = commands.add_parser('record')
     store.add_argument('--fedora-release', type=int, choices=fedoralib.RELEASES, default=44)
     store.add_argument('--channel', choices=CHANNELS, required=True)
@@ -312,7 +442,12 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repository):
         parser.error('--repository owner/name is required')
-    assemble(args) if args.command == 'assemble' else record(args)
+    if args.command == 'served':
+        print(json.dumps(served(args.site, args.site_url, args.wait)))
+    elif args.command == 'assemble':
+        assemble(args, auto_deploy_packages=args.auto_deploy_packages)
+    else:
+        record(args)
 
 
 if __name__ == '__main__':

@@ -17,9 +17,9 @@
 #
 # Source10 is mandatory. scripts/build-rpm builds it for both supported
 # runtimes (or consumes AURORA_FLATPAK_GL_REPO_TAR). Never publish settings alone.
-%{!?commit:%global commit e3d005e4749b3336b3470c4c810d1fe2f87344bd}
+%{!?commit:%global commit 6e98bc6c8765cdc25fcf0a51d140827123203449}
 %{!?host_version:%global host_version 27.0.0}
-%{!?host_release:%global host_release 5%{?dist}.aurora}
+%{!?host_release:%global host_release 21%{?dist}.aurora}
 %global shortcommit %{sub %{commit} 1 12}
 %global debug_package %{nil}
 %global __requires_exclude_from ^%{_datadir}/aurora-flatpak-gl/
@@ -71,6 +71,8 @@ for s in $stamps; do
     [ "$(cat $s)" = %{commit} ] || { echo "$s is $(cat $s), not %{commit}" >&2; exit 1; }
 done
 python3 %{SOURCE3} "$repo" %{commit} 25.08 26.08
+# The check runs "ostree checkout", which leaves a 315 MB uncompressed cache.
+rm -rf "$repo/uncompressed-objects-cache"
 
 %posttrans
 # Report a failed setup with the retry command, but don't fail the transaction:
@@ -102,6 +104,63 @@ fi
 %{_datadir}/aurora-flatpak-gl/
 
 %changelog
+* Thu Dec 24 2026 Erik Bourget <erik@ebourget.net> - 27.0.0-21
+- Pin Mesa at 6e98bc6c8765. 64-bit x86 programs get OpenGL in Steam's
+  container again; Cyberpunk 2077's launcher stopped with "Failed to create
+  OpenGL context".
+
+* Thu Dec 24 2026 Ryan Murray <ryan@aurorasilicon.org> - 27.0.0-20
+- Pin Mesa at 31cd8f72b079. On Macs with M3 and M4, a program that
+  computes on the graphics chip could now and then read old data, without
+  any message; on Macs with M1 and M2 only with two queues. This should no
+  longer happen.
+
+* Thu Dec 24 2026 Ryan Murray <ryan@aurorasilicon.org> - 27.0.0-19
+- Pin Mesa at 11abc4b30460. On the MacBook Pro with M6, the desktop no longer
+  stays black except for the mouse pointer.
+
+* Wed Dec 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 27.0.0-18
+- Pin Mesa at 2ab6c2b1292d. KDE Plasma uses about 400 MB less memory, and
+  desktops set to draw through zink no longer lose memory with every new
+  screen buffer.
+
+* Tue Dec 22 2026 Ryan Murray <ryan@aurorasilicon.org> - 27.0.0-17
+- Pin Mesa at ede6b1ff5d1e. 3D games: cut-out textures such as leaves
+  and fences no longer show wrong colours in the gaps.
+
+* Tue Dec 22 2026 Ryan Murray <ryan@aurorasilicon.org> - 27.0.0-16
+- Rebuild in step with mesa-aurora-fex-guest (x86 expat fix).
+
+* Mon Dec 21 2026 Aurora Silicon <hey@djdev.me> - 27.0.0-15
+- Follow host Mesa at 5670561c7f70 (includes mesa#3276 Apple vendor ID 0x106b replacing 0x10005 and mesa#3396 32-bit allocation size_t fix).
+
+* Mon Dec 21 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 27.0.0-14
+- Package the shared Mesa build when it is available; same Mesa source.
+
+* Mon Dec 21 2026 Aurora Silicon <hey@djdev.me> - 27.0.0-13
+- Follow host Mesa at 6ef90e980423.
+
+* Mon Dec 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 27.0.0-12
+- Move in lockstep with mesa-aurora 27.0.0-12 (host build flags only).
+
+* Sun Dec 20 2026 Ryan Murray <ryan@aurorasilicon.org> - 27.0.0-11
+- Follow host Mesa at ff856dd1b10b.
+
+* Sun Dec 20 2026 Aurora Silicon <hey@djdev.me> - 27.0.0-10
+- Follow host Mesa at 8cbfbe740bd5.
+
+* Fri Dec 18 2026 Aurora Silicon <hey@djdev.me> - 27.0.0-9
+- Follow host Mesa at bf3dbbe67b2d.
+
+* Thu Dec 17 2026 Aurora Silicon <hey@djdev.me> - 27.0.0-8
+- Follow host Mesa at e26a82586e19.
+
+* Wed Dec 16 2026 Aurora Silicon <hey@djdev.me> - 27.0.0-7
+- Follow host Mesa at 64e8a270a705.
+
+* Wed Dec 16 2026 Aurora Silicon <hey@djdev.me> - 27.0.0-6
+- Follow host Mesa at 76276c815f2e.
+
 * Tue Dec 15 2026 Ryan Murray <ryan@aurorasilicon.org> - 27.0.0-5
 - Track aurora-silicon/mesa aurora-wip at e3d005e4749b (post src/asahi -> src/aurora cutover).
 

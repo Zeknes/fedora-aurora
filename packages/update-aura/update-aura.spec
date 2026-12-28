@@ -1,6 +1,6 @@
 Name: update-aura
 Version: 20261124
-Release: 19%{?dist}.aurora
+Release: 39%{?dist}.aurora
 Summary: Transactional Aurora Stage 2 updates with retained-kernel DTB checks
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -19,6 +19,10 @@ Source11: aurora-stage2-guard.timer
 Source12: kernel-install-repair
 Source13: mount-system-esp.sh
 Source14: aurora-kernel-install-repair.service
+Source15: aurora-upgrade-offer.sh
+Source16: 94-aurora-trial.install
+Source17: stage2-notice
+Source18: aurora-stage2-notice.desktop
 Provides: aurora-stage2-ctxr-slot = 1
 Provides: update-m1n1 = %{version}-%{release}
 Obsoletes: update-m1n1 < %{version}
@@ -27,6 +31,10 @@ BuildRequires: python3 dtc coreutils systemd-rpm-macros
 %{?systemd_requires}
 Requires: bash coreutils dtc gzip python3 util-linux
 Requires: aura uboot-aurora grubby
+Requires: aurora-stub-tools >= 0.1.0
+# The Stage 2 SEP guard needs aurora-sep-identity-mirror (aurora-sep 1-39):
+# older aurora-sep leaves an explicit-identity install unable to arm Stage 2.
+Conflicts: aurora-sep < 1-39
 Requires(pre): rpm
 
 %description
@@ -53,6 +61,7 @@ install -Dm644 %{SOURCE1} %{buildroot}%{_libexecdir}/aurora/bootchain.py
 # precedence mechanism. Administrator masks and edits remain authoritative.
 install -Dm755 %{SOURCE2} %{buildroot}%{_sysconfdir}/kernel/install.d/10-devicetree.install
 install -Dm755 %{SOURCE3} %{buildroot}%{_kernel_install_dir}/15-update-aura.install
+install -Dm755 %{SOURCE16} %{buildroot}%{_kernel_install_dir}/94-aurora-trial.install
 install -Dm644 %{SOURCE4} %{buildroot}%{_sysconfdir}/sysconfig/update-aura
 install -Dm755 %{SOURCE7} %{buildroot}%{_libexecdir}/aurora/aurora-stage2-commit
 install -Dm755 %{SOURCE12} %{buildroot}%{_libexecdir}/aurora/kernel-install-repair
@@ -65,32 +74,64 @@ install -Dm644 %{SOURCE9} %{buildroot}%{_presetdir}/90-aurora-stage2.preset
 # bootchain.py hands each Stage 2 to "aurora-secboot stage2 hook"; aurora-secboot stage1 build --enforce
 # looks for this marker before it builds a Stage 1 that refuses unsigned Stage 2s.
 install -Dm644 /dev/null %{buildroot}%{_datadir}/aurora/stage2-sign-hook
+install -Dm644 %{SOURCE15} %{buildroot}%{_sysconfdir}/profile.d/aurora-upgrade-offer.sh
+install -Dm755 %{SOURCE17} %{buildroot}%{_libexecdir}/aurora/stage2-notice
+install -Dm644 %{SOURCE18} %{buildroot}%{_sysconfdir}/xdg/autostart/aurora-stage2-notice.desktop
 
 %pre
-# The old RPM's removal disables its units. Record their enablement before
-# the transaction, and apply the new-package preset only on a fresh install.
-rm -f /run/update-aura/enabled-units /run/update-aura/migrate-sysconfig
-if [ -f /etc/sysconfig/update-m1n1 ] && [ ! -f /etc/sysconfig/update-m1n1.rpmsave ]; then
-    install -d -m 0700 /run/update-aura
-    : > /run/update-aura/migrate-sysconfig
+# The old RPM's removal disables its units and moves modified legacy sysconfig
+# to .rpmsave. Keep all migration state in one persistent directory on the same
+# filesystem so interruptions, reboots, and retries never lose backups or unit
+# enablement. Publish the enablement snapshot last.
+migrate_dir=/etc/sysconfig/.update-m1n1.aurora-migrate
+migrate_pending="$migrate_dir/sysconfig-pending"
+migrate_prior="$migrate_dir/prior-rpmsave"
+migrate_units="$migrate_dir/enabled-units"
+
+if [ -e "$migrate_pending" ] || [ -e "$migrate_prior" ] || [ -L "$migrate_prior" ]; then
+    # Resume incomplete preparation ONLY if an earlier %pre was interrupted after
+    # staging prior-rpmsave and before publishing enabled-units (the final step).
+    # Once enabled-units exists, preparation already finished and sysconfig-pending
+    # must never be reconstructed (preventing a late backup conflict from being
+    # promoted to active config).
+    if [ ! -f "$migrate_pending" ] && [ ! -f "$migrate_units" ]; then
+        if [ -f /etc/sysconfig/update-m1n1 ] || [ -f /etc/sysconfig/update-m1n1.rpmsave ]; then
+            install -d -m 0700 "$migrate_dir" || exit 1
+            : > "$migrate_pending" || exit 1
+        fi
+    fi
+elif rpm -q --quiet update-m1n1 && [ -f /etc/sysconfig/update-m1n1 ]; then
+    install -d -m 0700 "$migrate_dir" || exit 1
+    if [ -e /etc/sysconfig/update-m1n1.rpmsave ] || [ -L /etc/sysconfig/update-m1n1.rpmsave ]; then
+        mv /etc/sysconfig/update-m1n1.rpmsave "$migrate_prior" || exit 1
+    fi
+    if ! : > "$migrate_pending"; then
+        if [ -e "$migrate_prior" ] || [ -L "$migrate_prior" ]; then
+            mv "$migrate_prior" /etc/sysconfig/update-m1n1.rpmsave || :
+        fi
+        exit 1
+    fi
 fi
-if rpm -q --quiet update-m1n1; then
-    install -d -m 0700 /run/update-aura
-    : > /run/update-aura/enabled-units
+
+if [ ! -f "$migrate_units" ] && rpm -q --quiet update-m1n1; then
+    install -d -m 0700 "$migrate_dir" || exit 1
+    tmp_units="$migrate_dir/enabled-units.tmp"
+    : > "$tmp_units" || exit 1
     for unit in aurora-stage2-commit.service aurora-stage2-guard.timer; do
         case "$(systemctl is-enabled "$unit" 2>/dev/null)" in
             enabled)
-                echo "enable $unit" >> /run/update-aura/enabled-units ;;
+                echo "enable $unit" >> "$tmp_units" || exit 1 ;;
             enabled-runtime)
-                echo "runtime $unit" >> /run/update-aura/enabled-units ;;
+                echo "runtime $unit" >> "$tmp_units" || exit 1 ;;
             not-found|'')
-                echo "preset $unit" >> /run/update-aura/enabled-units ;;
+                echo "preset $unit" >> "$tmp_units" || exit 1 ;;
         esac
     done
+    mv "$tmp_units" "$migrate_units" || exit 1
 fi
 
 %post
-if [ ! -f /run/update-aura/enabled-units ]; then
+if [ ! -f /etc/sysconfig/.update-m1n1.aurora-migrate/enabled-units ]; then
 %systemd_post aurora-stage2-commit.service aurora-stage2-guard.timer
 fi
 %systemd_post aurora-kernel-install-repair.service
@@ -111,22 +152,53 @@ fi
 # it runs here, as before. The marker keeps it due until a run succeeds, and
 # the unit runs at boot while it's there.
 %posttrans
-if [ -f /run/update-aura/enabled-units ]; then
+migrate_dir=/etc/sysconfig/.update-m1n1.aurora-migrate
+migrate_pending="$migrate_dir/sysconfig-pending"
+migrate_prior="$migrate_dir/prior-rpmsave"
+migrate_units="$migrate_dir/enabled-units"
+migrate_rc=0
+
+if [ -f "$migrate_pending" ]; then
+    # Preserve an administrator-modified legacy sysconfig that RPM moved aside;
+    # an unmodified /etc/sysconfig/update-m1n1 was deleted cleanly without .rpmsave.
+    # On occupied destinations or failed moves, keep retry state intact and fail.
+    if [ -f /etc/sysconfig/update-m1n1.rpmsave ] && [ ! -L /etc/sysconfig/update-m1n1.rpmsave ]; then
+        if [ -e /etc/sysconfig/update-m1n1 ] || [ -L /etc/sysconfig/update-m1n1 ]; then
+            echo "update-aura: cannot restore /etc/sysconfig/update-m1n1.rpmsave: /etc/sysconfig/update-m1n1 is occupied" >&2
+            migrate_rc=1
+        elif mv /etc/sysconfig/update-m1n1.rpmsave /etc/sysconfig/update-m1n1; then
+            rm -f "$migrate_pending"
+        else
+            migrate_rc=1
+        fi
+    elif [ -e /etc/sysconfig/update-m1n1.rpmsave ] || [ -L /etc/sysconfig/update-m1n1.rpmsave ]; then
+        echo "update-aura: cannot restore non-regular /etc/sysconfig/update-m1n1.rpmsave" >&2
+        migrate_rc=1
+    else
+        rm -f "$migrate_pending"
+    fi
+fi
+if [ "$migrate_rc" -eq 0 ] && [ ! -f "$migrate_pending" ] && { [ -e "$migrate_prior" ] || [ -L "$migrate_prior" ]; }; then
+    if [ -e /etc/sysconfig/update-m1n1.rpmsave ] || [ -L /etc/sysconfig/update-m1n1.rpmsave ]; then
+        echo "update-aura: cannot restore prior backup to /etc/sysconfig/update-m1n1.rpmsave: destination is occupied" >&2
+        migrate_rc=1
+    elif ! mv "$migrate_prior" /etc/sysconfig/update-m1n1.rpmsave; then
+        migrate_rc=1
+    fi
+fi
+if [ -f "$migrate_units" ]; then
     while read -r action unit; do
         case "$action" in
             enable|preset) systemctl --no-reload "$action" "$unit" || : ;;
             runtime) systemctl --no-reload --runtime enable "$unit" || : ;;
         esac
-    done < /run/update-aura/enabled-units
-    rm -f /run/update-aura/enabled-units
-fi
-if [ -f /run/update-aura/migrate-sysconfig ]; then
-    # Preserve an administrator-modified legacy sysconfig that RPM moved aside;
-    # an unmodified /etc/sysconfig/update-m1n1 was deleted cleanly without .rpmsave.
-    if [ ! -f /etc/sysconfig/update-m1n1 ] && [ -f /etc/sysconfig/update-m1n1.rpmsave ]; then
-        mv -f /etc/sysconfig/update-m1n1.rpmsave /etc/sysconfig/update-m1n1 || :
+    done < "$migrate_units"
+    if [ "$migrate_rc" -eq 0 ]; then
+        rm -f "$migrate_units"
     fi
-    rm -f /run/update-aura/migrate-sysconfig
+fi
+if [ "$migrate_rc" -eq 0 ] && [ -d "$migrate_dir" ]; then
+    rmdir "$migrate_dir" 2>/dev/null || :
 fi
 mkdir -p /var/lib/update-aura && touch /var/lib/update-aura/repair-pending || :
 if [ -d /run/systemd/system ]; then
@@ -136,7 +208,14 @@ if [ -d /run/systemd/system ]; then
     systemctl --no-block start aurora-kernel-install-repair.service || :
 else
     %{_libexecdir}/aurora/kernel-install-repair || :
+    # An image build. The Mac that boots it gets another machine ID, so the
+    # boot entries are due for a check there.
+    touch /var/lib/update-aura/repair-pending || :
 fi
+if [ -r %{_sysconfdir}/profile.d/aurora-upgrade-offer.sh ]; then
+    (AURORA_OFFER_FORCE=1 . %{_sysconfdir}/profile.d/aurora-upgrade-offer.sh) || :
+fi
+exit "$migrate_rc"
 
 %transfiletriggerin -- /usr/lib/aurora-boot /etc/aura.conf /usr/lib/m1n1 /usr/lib64/m1n1 /usr/share/uboot/apple_m1 /etc/m1n1.conf
 AURORA_RPM_BOOT_INPUT=1 %{_sbindir}/update-aura
@@ -162,6 +241,8 @@ AURORA_RPM_TRANSACTION_PID=$PPID %{_sbindir}/update-aura --transaction-begin || 
 %{_libexecdir}/aurora/bootchain.py
 %{_libexecdir}/aurora/aurora-stage2-commit
 %{_libexecdir}/aurora/kernel-install-repair
+%{_libexecdir}/aurora/stage2-notice
+%{_sysconfdir}/xdg/autostart/aurora-stage2-notice.desktop
 %{_unitdir}/aurora-stage2-commit.service
 %{_unitdir}/aurora-stage2-guard.service
 %{_unitdir}/aurora-stage2-guard.timer
@@ -172,9 +253,117 @@ AURORA_RPM_TRANSACTION_PID=$PPID %{_sbindir}/update-aura --transaction-begin || 
 %{_datadir}/aurora/stage2-sign-hook
 %config(noreplace) %{_sysconfdir}/kernel/install.d/10-devicetree.install
 %{_kernel_install_dir}/15-update-aura.install
+%{_kernel_install_dir}/94-aurora-trial.install
 %config(noreplace) %{_sysconfdir}/sysconfig/update-aura
+%config(noreplace) %{_sysconfdir}/profile.d/aurora-upgrade-offer.sh
 
 %changelog
+* Thu Dec 24 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 20261124-39
+- Updates no longer print "Stage 1 lacks CTXR pin support": no released boot
+  loader has it, and nothing is wrong.
+
+* Thu Dec 24 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 20261124-38
+- Check each distinct device tree once per run, eight at a time. An update
+  checked every tree in up to four passes, one after the other, which took
+  14 of the 20 seconds an Omarchy Mac spends before its first login.
+
+* Wed Dec 23 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 20261124-37
+- kernel-install-repair: after an update, also finish a kernel that came in the
+  same update and has no boot entry
+- kernel-install-repair: wait for rpm's transaction lock itself; an rpm query
+  succeeds during a transaction, so the wait ended too early
+
+* Wed Dec 23 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 20261124-36
+- 15-update-aura.install: on systems that came from Fedora Asahi Remix, let new
+  Aurora kernels become the GRUB default (DEFAULTKERNEL was kernel-16k-core)
+
+* Wed Dec 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-35
+- Try a Stage 2 update once more by itself when its first start was cut short,
+  such as a Mac switched off at the disk password. Not after a recorded crash,
+  failed checks or the guard's restart.
+- Say so in the terminal and on the desktop when an update did not finish.
+- Let a second update before the restart replace the waiting one. It was
+  refused, and nothing staged it later.
+
+* Tue Dec 22 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 20261124-34
+- Sync the new boot.bin before its directory, so a power cut right after a Stage 2
+  update leaves the old image or the new one.
+
+* Tue Dec 22 2026 BL3IP <230514768+BL3IP@users.noreply.github.com> - 20261124-33
+- kernel-install-repair: give the image kernel's boot entry this Mac's machine
+  ID on first boot and on existing installs, so GRUB lists kernels newest
+  first and a removed kernel takes its entry with it (#1049).
+
+* Mon Dec 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-31
+- kernel-install-repair: take a kernel's name from its vmlinuz path instead of
+  the package version, so it also finds the kernel that is built once for
+  every distribution (uname -r 7.4.0-aurora1).
+
+* Mon Dec 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-30
+- Keep the live Stage 2 when the installed U-Boot is older than the installed
+  aura needs (aura 1.0.0b23: e03891d1), and say which package to upgrade.
+
+* Mon Dec 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-29
+- Refuse to arm or write a Stage 2 when the running kernel command line pins
+  apple_sep.os_uuid_hi/lo but no SEP diag/os_identity exists (older kernel or
+  SEP driver not loaded): the identity mirror cannot be verified and a Stage 2
+  that answers the enclave with another OS identity strands Touch ID.
+- Conflict with aurora-sep < 1-39, which has no aurora-sep-identity-mirror, so
+  the update brings the newer aurora-sep in.
+- update-aura --retry rechecks the SEP identity mirror before it rearms a
+  spent trial: the mirror or the live pin may have changed since arming.
+
+* Mon Dec 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-28
+- Check unmatched rescue kernels by DT ABI generation when the original
+  kernel has been removed. Keep rejecting incompatible generations.
+
+* Fri Dec 18 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-27
+- Guard Stage 2 arming and direct updates against a missing, stale, or
+  saved-only SEP OS identity mirror on the Stage 1 ESP, verifying by read-back
+  after running aurora-sep-identity-mirror, and order Stage 2 services after
+  aurora-sep-identity-mirror.service.
+* Fri Dec 18 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-26
+- Require aurora-stub-tools >= 0.1.0 so regular updates pull the one-shot
+  upgrade tools, ship the read-only deferrable /etc/profile.d/aurora-upgrade-offer.sh
+  reminder, print a non-forced upgrade offer in %%posttrans on eligible Macs,
+  and preserve any prior /etc/sysconfig/update-m1n1.rpmsave across legacy migration.
+
+* Fri Dec 18 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-25
+- Hold Stage 2 updates when the running Aura Stage 2 carries an unorderable
+  version (such as dev-<commit>) that differs from the candidate, unless
+  --allow-downgrade is passed, while keeping stock Asahi m1n1 migrations
+  and exact-same-tag updates allowed.
+
+* Fri Dec 18 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-24
+- Publish CTXR rollback pins only when Stage 1 advertises support.
+
+* Wed Dec 16 2026 Aurora Silicon <hey@djdev.me> - 20261124-23
+- Name every kernel without device trees in one refusal, with the command
+  that clears each (remove its package, kernel-install remove an unowned one,
+  or install its trees), instead of stopping at the first.
+
+* Wed Dec 16 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-22
+- Hold a changed U-Boot whenever the live U-Boot's source is unknown: a build
+  date does not bound a source (SOURCE_DATE_EPOCH can be fixed), so the
+  day-margin rule could let a known older U-Boot replace it.
+- Hold a U-Boot without a driver for this Mac's internal storage controller,
+  its mailbox or its SART (from the running device tree): a newer source key
+  cannot show the drivers were built.
+
+* Wed Dec 16 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-21
+- Order U-Boot images by the source key in their version (source commit time
+  and commit), not by build time, which misordered builds made on different
+  hosts. Images built before the key are known by the commit in their version
+  or by their sha256. The same source is no change; a changed U-Boot of
+  unknown source is held unless --allow-downgrade is given, and so is a live
+  U-Boot of unknown source unless the candidate's source is a day newer than
+  the live image's build date.
+
+* Wed Dec 16 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261124-20
+- Refuse a Stage 2 whose U-Boot was built before the U-Boot in the Stage 2 it
+  replaces (dates from U-Boot's version banner), unless --allow-downgrade is
+  given: an older packaged U-Boot can lack the running board's support.
+
 * Sat Dec 12 2026 DjDeveloperr <hey@djdev.me> - 20261124-19
 - Recheck CTXR selection before arming and report successful retries.
 

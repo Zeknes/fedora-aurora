@@ -1,10 +1,10 @@
-%global commit 4975d8e19b48bc276b70ff3c7f19a01311a953c7
+%global commit 2be6c1831cd503a1f8ff9d3e816c35935c02aeaa
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
-%global snapdate 20261216
+%global snapdate 20261224
 
 Name: aurora-speaker-upgrade
 Version: 0.1
-Release: 0.46.%{snapdate}git%{shortcommit}%{?dist}
+Release: 0.62.%{snapdate}git%{shortcommit}%{?dist}
 Summary: Move the speakers to speakerguardd v2 with this Mac's own tuning
 # The vendored installer collector (asahi_firmware) and the AEA range port
 # (from macos-firmware-extract) are MIT as well.
@@ -16,7 +16,7 @@ BuildArch: noarch
 BuildRequires: make systemd-rpm-macros python3 python3-cryptography lzfse-libs
 Requires: python3 python3-cryptography lzfse-libs util-linux alsa-utils systemd
 # The switch needs speakerguardd v2, the only speaker stack.
-Requires: speakerguardd-v2
+Requires: speakerguardd-v2 >= 1.0.0~alpha.2-0.96
 %{?systemd_requires}
 
 %description
@@ -69,6 +69,74 @@ systemctl --no-reload --preset-mode=enable-only preset aurora-speaker-upgrade.se
 %{_presetdir}/50-aurora-speaker-upgrade.preset
 
 %changelog
+* Thu Dec 24 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.62.20261224git2be6c1831cd5
+- Prepare the speakers while the first setup screen is still open, and try
+  again after 30 seconds instead of at the next start (speakerguardd#498).
+
+* Thu Dec 24 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.61.20261224git44cb645c152a
+- The speakers work in the first session after setup, without logging in
+  again (speakerguardd#494).
+
+* Wed Dec 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.60.20261223gitf0fb8c1485c0
+- Keep the upgrade helper on the same source as speakerguardd-v2; the helper
+  itself is unchanged.
+
+* Wed Dec 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.59.20261223git2bf3e5ed9dc9
+- Try a refused Mac again when any program that judged it changes
+  (speakerguardd#481).
+- An audio system that is still starting is no lasting refusal
+  (speakerguardd#482).
+- A missing lzfse package is no lasting refusal (speakerguardd#483).
+
+* Wed Dec 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.58.20261223gitdf588214db03
+- Run the silent self-check on kernels with only the v2 speaker interface when
+  no record exists yet, so the first try after a fresh install completes, and
+  say why a self-check cannot run (speakerguardd#466).
+- Retry by itself when the network comes up, reuse tuning that is already
+  stored, and stop waiting minutes for an address that does not answer
+  (speakerguardd#469, #475).
+- A login during the switch or a stalled live check is no lasting refusal
+  (speakerguardd#471, #472).
+
+* Wed Dec 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.57.20261223git476fea54b0df
+- Keep the upgrade helper on the same source as speakerguardd-v2; the
+  helper itself is unchanged.
+
+* Mon Dec 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.56.20261221git8fda6b077471
+- Let the switch to v2 pass on Macs without a sense node and on a second try,
+  and report success only once v2 has the speakers (speakerguardd#463).
+- Stop speakerguardd-k114.service before the switch (speakerguardd#461).
+- Require the speakerguardd-v2 that has verify --before-start.
+
+* Mon Dec 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.55.20261221gitbc6e92f3bdb4
+- Match the v2 daemon snapshot. Restore the previous tuning when publishing a
+  new one fails, and report retryable download failures from --check
+  (speakerguardd#447, #449, #456).
+
+* Sun Dec 20 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.54.20261220git6fd616d16ca2
+- Match the v2 daemon snapshot (no seat user at first boot is deferred, not failed).
+
+* Sun Dec 20 2026 DjDeveloperr <43033058+DjDeveloperr@users.noreply.github.com> - 0.1-0.53.20261220gitd08c18e319de
+- Match the v2 daemon snapshot for microphone recovery and speaker wake.
+
+* Sat Dec 19 2026 DjDeveloperr <43033058+DjDeveloperr@users.noreply.github.com> - 0.1-0.52.20261219gitea155558d597
+- Use the same speakerguardd snapshot as the v2 daemon.
+
+* Sat Dec 19 2026 DjDeveloperr <43033058+DjDeveloperr@users.noreply.github.com> - 0.1-0.51.20261219git92a20075735c
+- Run the speaker upgrade after multi-user.target without pulling in network-online.target.
+
+* Fri Dec 18 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.50.20261218gitc6a228dbda0b
+- Co-pin aurora-speaker-upgrade with speakerguardd-v2 at c6a228dbda0b (#432).
+
+* Thu Dec 17 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.49.20261217git48c06504b94b
+- Co-pin aurora-speaker-upgrade with speakerguardd-v2 at 48c06504b94b (#427, #426, #429).
+
+* Wed Dec 16 2026 DjDeveloperr <hey@djdev.me> - 0.1-0.48.20261216git2285f4a4ed1c
+- Co-pin aurora-speaker-upgrade with speakerguardd-v2 at 2285f4a4ed1c (#424).
+
+* Wed Dec 16 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.47.20261216git9d5f572d732c
+- Co-pin aurora-speaker-upgrade with speakerguardd-v2 at 9d5f572d732c.
+
 * Wed Dec 16 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.46.20261216git4975d8e19b48
 - Co-pin aurora-speaker-upgrade with speakerguardd-v2 at 4975d8e19b48.
 

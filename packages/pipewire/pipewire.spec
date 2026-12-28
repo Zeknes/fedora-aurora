@@ -1,6 +1,6 @@
 %global majorversion 1
 %global minorversion 6
-%global microversion 11
+%global microversion 12
 
 %global apiversion   0.3
 %global spaversion   0.2
@@ -71,10 +71,10 @@
 Name:           pipewire
 Summary:        Media Sharing Server
 Version:        %{majorversion}.%{minorversion}.%{microversion}
-# Fedora's release plus a suffix, so this sorts above the Fedora 1.6.9 build
-# it replaces (1.fc44 < 1.fc44.aurora5). Hold it with a versionlock: a newer
+# Fedora's release plus a suffix, so this sorts above the Fedora 1.6.12 build
+# it replaces (1.fc44 < 1.fc44.aurora1). Hold it with a versionlock: a newer
 # Fedora PipeWire would replace it and drop these patches.
-Release:        %{baserelease}%{?snapdate:.%{snapdate}git%{shortcommit}}%{?dist}.aurora5
+Release:        %{baserelease}%{?snapdate:.%{snapdate}git%{shortcommit}}%{?dist}.aurora2
 Vendor:         Aurora Silicon
 # PipeWire is generally MIT but includes plugins using libraries under other licenses.
 # See the module specific License for details.
@@ -87,7 +87,7 @@ Source0:        https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/%{ver
 %endif
 Source1:        pipewire.sysusers
 
-# Aurora patches on PipeWire 1.6.9.
+# Aurora patches on PipeWire 1.6.12.
 # AirPlay (RAOP) sender fixes:
 # A HomePod's 403 reply has no CSeq; it was dropped and the sink hung.
 Patch1000:      1000-module-raop-match-an-RTSP-reply-without-CSeq-to-the-.patch
@@ -144,6 +144,15 @@ Patch1014:      1014-impl-node-remove-pending-from-peers-of-inactive-node.patch
 # on mute. The sgv2 voicing plugin fades its output on the control; with the
 # input cut, its filters rang into a burst on every mute and unmute.
 Patch1015:      1015-filter-graph-let-a-volume-control-carry-the-mute-sof.patch
+# impl-node: keep an async node's buffer slot parity when it moves to another
+# driver. The two drivers' clock.cycle counters are independent, so on a
+# parity mismatch the first cycle read the consumed slot (a quantum of
+# silence) and the producer overwrote the unread one (a quantum lost): the
+# weak or displaced opening of a speaker stream that starts the graph
+# (speakerguardd#417). Sent upstream.
+Patch1016:      1016-impl-node-preserve-async-slot-parity-on-driver-change.patch
+# Let screen recorders try the next pipeline on a caps mismatch (#935).
+Patch1018:      1018-gst-report-incompatible-source-caps.patch
 
 ## upstream patches
 
@@ -1002,6 +1011,18 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
 %{_datadir}/pipewire/pipewire.conf.d/50-raop.conf
 
 %changelog
+* Sat Dec 19 2026 DjDeveloperr <43033058+DjDeveloperr@users.noreply.github.com> - 1.6.12-1.aurora2
+- Fail incompatible GStreamer source caps promptly during screencast fallback.
+
+* Sat Dec 19 2026 DjDeveloperr <hey@djdev.me> - 1.6.12-1.aurora1
+- Rebase onto Fedora's pipewire-1.6.12-1 (fixes CVE-2026-133004), retaining
+  all Aurora RAOP, filter-graph, ALSA, and impl-node patches (Patch1000-1016)
+
+* Wed Dec 16 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.6.11-1.aurora6
+- impl-node: keep an async node's buffer slot parity when it moves to
+  another driver, so the first quantum of a stream that starts the speaker
+  graph is neither silence nor dropped (speakerguardd#417) (Patch1016)
+
 * Wed Dec 09 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.6.11-1.aurora5
 - filter-graph: a volume control with soft-mute = false carries the mute
   and the zero volume itself, so a mute no longer cuts the graph input

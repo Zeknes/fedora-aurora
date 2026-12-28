@@ -39,6 +39,8 @@ PACKAGES = {
     "components/base.xml": ("Common", [
         "aurora-release", "aurora-repos", "aurora-logos", "aurora-platform", "aurora-remix-scripts",
         "aurora-firstboot", "aurora-secboot", "aurora-sep",
+        # First boot needs Wi-Fi sync even when weak dependencies are disabled.
+        "aurora-wifisync",
         # Secure Enclave disk passwords: first boot seals an encrypted root to
         # the owner's password where the enclave can open it at boot.
         "aurora-sep-luks",
@@ -47,6 +49,8 @@ PACKAGES = {
         # The tg3 driver needs tigon/tg357766.bin for BCM57766 Ethernet.
         "linux-firmware",
         "amd-gpu-firmware", "intel-gpu-firmware", "nvidia-gpu-firmware",
+        # USB Wi-Fi adapters work when plugged in, also as the only way online.
+        "mt7xxx-firmware", "realtek-firmware",
         # Flatpak apps load GL and Vulkan from the runtime's GL extension, not
         # the host: without GL.aurora they run Flathub's GL.default Mesa.
         "aurora-flatpak-gl",
@@ -92,8 +96,8 @@ STOCK_FIRMWARE = [
     "intel-audio-firmware", "intel-npu-firmware",
     "iwlbluetooth-firmware", "iwlegacy-firmware", "iwlwifi-dvm-firmware",
     "iwlwifi-mld-firmware", "iwlwifi-mvm-firmware", "libertas-firmware",
-    "mt7xxx-firmware", "nxpwireless-firmware",
-    "qcom-firmware", "qcom-wwan-firmware", "realtek-firmware", "tiwilink-firmware",
+    "nxpwireless-firmware",
+    "qcom-firmware", "qcom-wwan-firmware", "tiwilink-firmware",
 ]
 EXCLUDED = {
     "components/base.xml": ("Common", STOCK_FIRMWARE),
@@ -143,6 +147,14 @@ def write_xml(tree, path):
     tree.write(path, encoding="utf-8", xml_declaration=True)
 
 
+# KIWI writes its own dnf5 configuration and ignores the host's, so a mirror
+# that sends 1 kB/s would keep the build waiting. KIWI runs this script on the
+# file it writes for each Fedora repository; dnf5 then changes to another mirror.
+REPOSITORY_SPEED = "repository-speed.sh"
+REPOSITORY_SPEED_SCRIPT = """#!/bin/bash
+set -euo pipefail
+printf 'minrate=200k\\ntimeout=15\\n' >> "$1"
+"""
 EDGE_REPOSITORY_URL = "https://aurorasilicon.org/fedora-aurora/$releasever/edge/aarch64"
 
 
@@ -209,6 +221,19 @@ def prepare(source, destination, profile, repository_url, key, fingerprint, lock
     with fstab_script.open("a") as script:
         script.write(ESP_FSCK)
 
+    # KIWI runs this in the image root last, after every package is installed.
+    last = destination / "pre_disk_sync.sh"
+    text = last.read_text()
+    if text.count("\nexit 0\n") != 1:
+        raise ValueError("upstream final image script changed; review the integration")
+    last.write_text(text.replace("\nexit 0\n", """
+# aurora-install-keys makes the BrlAPI key on each Mac at its first boot.
+rm -f /etc/brlapi.key
+
+exit 0
+"""))
+
+    (destination / REPOSITORY_SPEED).write_text(REPOSITORY_SPEED_SCRIPT)
     # No Asahi kernel, bootloader or branding repository can replace Aurora RPMs.
     (destination / "repositories/asahi.xml").unlink()
     for path in destination.rglob("*.xml"):
@@ -230,6 +255,7 @@ def prepare(source, destination, profile, repository_url, key, fingerprint, lock
                     raise ValueError(f"upstream repository {parent.get('alias')} has no signing key; "
                                      "review the integration")
                 parent.set("package_gpgcheck", "true")
+                parent.set("customize", REPOSITORY_SPEED)
             for node in list(parent):
                 if node.tag == "package" and node.get("name") in REPLACED | set(STOCK_FIRMWARE):
                     parent.remove(node)
@@ -256,14 +282,9 @@ def prepare(source, destination, profile, repository_url, key, fingerprint, lock
             node.set("from", "this://./repositories/aurora.xml")
     write_xml(tree, destination / "config.xml")
 
-    packages_by_component = PACKAGES.copy()
-    if lock["fedora_release"] == "45":
-        component = "components/desktop-environments.xml"
-        desktop_profile, desktop_packages = packages_by_component[component]
-        packages_by_component[component] = (desktop_profile, [*desktop_packages, "aurora-mpv-defaults"])
     additions = [
         *((name, selected_profile, packages, "package", False)
-          for name, (selected_profile, packages) in packages_by_component.items()),
+          for name, (selected_profile, packages) in PACKAGES.items()),
         *((name, selected_profile, packages, "package", True)
           for name, groups in PROFILE_PACKAGES.items()
           for selected_profile, packages in groups),
@@ -336,6 +357,17 @@ if [[ "$(systemctl get-default)" != @DEFAULT_TARGET@ ]]; then
     echo 'The image must boot to @DEFAULT_TARGET@' >&2
     exit 1
 fi
+# The default target is set only now, after aurora-release's %posttrans ran,
+# so give a desktop image Fedora's desktop firewalld defaults here
+# (FedoraWorkstation zone: AirPlay, DLNA and other desktop features receive).
+if [[ -e /etc/firewalld/firewalld-workstation.conf ]]; then
+    /usr/libexec/aurora-release/firewalld-desktop-defaults
+    if [[ "$(systemctl get-default)" == graphical.target &&
+          "$(readlink /etc/firewalld/firewalld.conf)" != firewalld-workstation.conf ]]; then
+        echo 'Desktop images must use the FedoraWorkstation firewalld zone' >&2
+        exit 1
+    fi
+fi
 if [[ -e /etc/xdg/autostart/imsettings-start.desktop ]]; then
     echo 'imsettings would fail to start on every login' >&2
     exit 1
@@ -355,6 +387,25 @@ if [[ -f /usr/lib/systemd/system/gdm.service &&
       ! -f /usr/share/gnome-session/sessions/gnome-initial-setup.session ]]; then
     echo 'GNOME images must create the owner with GNOME Initial Setup' >&2
     exit 1
+fi
+# GDM gives GNOME Initial Setup a temporary user and needs only its group, which
+# is all GNOME's own package adds. Fedora's adds a real user of the same name:
+# the first session then runs with the wrong user ID and fails, and the text
+# console shows until GDM has started a second one.
+if grep -Eqs '^u!? +gnome-initial-setup ' /usr/lib/sysusers.d/gnome-initial-setup.conf; then
+    mkdir -p /etc/sysusers.d /etc/tmpfiles.d
+    echo 'g gnome-initial-setup -' >/etc/sysusers.d/gnome-initial-setup.conf
+    echo 'd /var/lib/gnome-initial-setup 0755 root gnome-initial-setup -' \
+        >/etc/tmpfiles.d/gnome-initial-setup.conf
+    if grep -q '^gnome-initial-setup:' /etc/passwd; then
+        userdel gnome-initial-setup
+    fi
+    systemd-sysusers gnome-initial-setup.conf
+    if grep -q '^gnome-initial-setup:' /etc/passwd ||
+       ! grep -q '^gnome-initial-setup:' /etc/group; then
+        echo 'GNOME Initial Setup must have a group and no user of its own' >&2
+        exit 1
+    fi
 fi
 if [[ -f /usr/lib/systemd/system/gdm.service ]] && ! rpm -q gnome-extensions-app >/dev/null; then
     echo 'GNOME images must ship gnome-extensions-app' >&2
@@ -449,7 +500,7 @@ exit 0
                    "boot_manager": "grub2", "initramfs": "dracut"},
         "packages": {
             name: [*packages, *(pkg for _, extra in PROFILE_PACKAGES.get(name, []) for pkg in extra)]
-            for name, (_, packages) in packages_by_component.items()
+            for name, (_, packages) in PACKAGES.items()
         },
         "excluded_packages": {name: packages for name, (_, packages) in EXCLUDED.items()},
         "build_command": ["kiwi-ng", "--target-arch=aarch64", "--type=oem", f"--profile={PROFILES[profile]}",

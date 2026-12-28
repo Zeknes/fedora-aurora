@@ -1,6 +1,8 @@
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -11,9 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 class AuraStage1Tests(unittest.TestCase):
     def test_canonical_stage1_release_is_vendored_and_verified(self):
         release = json.loads((ROOT / 'sources.json').read_text())['aura']['extra_sources']['aura-stage1-release']
-        self.assertEqual(release['release_tag'], 'v1.0.0b21')
-        self.assertEqual(release['archive_file'], 'aura-1.0.0b21-stage1.zip')
-        self.assertEqual(release['sha256'], '061176f2985d3253ee1c4bd580d99a23840e18553e18ed865667f37293b31930')
+        self.assertEqual(release['release_tag'], 'v1.0.0b23')
+        self.assertEqual(release['archive_file'], 'aura-1.0.0b23-stage1.zip')
+        self.assertEqual(release['sha256'], '90902aa61de9605018638f7d6c4b18e8e8f1afc72775f70621278c319962a2e4')
 
         spec = (ROOT / 'packages/aura/aura.spec').read_text()
         self.assertIn(f"Source2: {release['archive_file']}\n", spec)
@@ -47,6 +49,25 @@ class AuraStage1Tests(unittest.TestCase):
             (stage1_dir / 'aura-raw.bin').write_bytes(b'rebuilt-mismatch')
             bad = subprocess.run(['sha256sum', '-c', '-'], input=manifest, text=True, capture_output=True)
             self.assertNotEqual(bad.returncode, 0)
+
+    def test_stage2_label_is_clean_and_orderable_by_the_updater(self):
+        spec = (ROOT / 'packages/aura/aura.spec').read_text()
+        label = re.search(r'^%global release_tag (\S+)$', spec, re.M)
+        patched = re.search(r'^Patch\d+:', spec, re.M)
+        if label is None:
+            self.assertIsNone(patched, 'a patched Stage 2 needs its own release_tag')
+            return
+        label = label.group(1)
+        self.assertNotIn('dirty', label)
+        path = ROOT / 'packages/update-aura/bootchain.py'
+        module_spec = importlib.util.spec_from_file_location('aura_bootchain_label', path)
+        bootchain = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(bootchain)
+        self.assertIsNotNone(bootchain.AURA_TAG.fullmatch(label), label)
+        version = re.search(r'^Version: (\S+)$', spec, re.M).group(1).replace('~', '')
+        self.assertTrue(label.startswith(f'v{version}'), label)
+        if patched:
+            self.assertNotEqual(label, f'v{version}', 'a patched Stage 2 must not claim the plain release')
 
 
 if __name__ == '__main__':

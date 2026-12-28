@@ -4,7 +4,7 @@
 
 Name: nvidia-open-aurora-dkms
 Version: 620.85.02
-Release: 3%{?dist}
+Release: 4%{?dist}
 Summary: NVIDIA open GPU kernel modules patched for Apple Silicon (16K, user4k, non-posted BARs)
 License: MIT AND GPL-2.0-only
 URL: https://github.com/NVIDIA/open-gpu-kernel-modules
@@ -76,10 +76,14 @@ fi
 %{_usrsrc}/%{dkms_name}-%{version}/
 
 %changelog
-* Wed Dec 16 2026 Ryan Murray <ryan@aurorasilicon.org> - 620.85.02-3
+* Mon Dec 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 620.85.02-4
 - Allow MSI-only PCI probe, handle 16K page attributes and recognize Apple
   tunnel root ports 106b:100f and 106b:101a.
 - Refresh same-version DKMS builds for all kernels with headers on upgrade.
+
+* Mon Dec 21 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 620.85.02-3
+- Rebuild with no functional change, so the repository also carries the source
+  package for this build.
 
 * Tue Dec 15 2026 DjDeveloperr <hey@djdev.me> - 620.85.02-2
 - Fix 3 s nvidia-drm flip event timeout deadlock on VT switch and suspend

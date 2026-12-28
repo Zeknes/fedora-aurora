@@ -7,6 +7,7 @@ import shlex
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -123,6 +124,111 @@ class SpecTests(unittest.TestCase):
         self.assertIn('%license breeze-COPYING-ICONS', files)
         self.assertIn('version 3 of the License, or (at your option) any later version', (d / 'breeze-COPYING-ICONS').read_text())
         self.assertIn('AuroraLogo-256.png %{buildroot}%{_datadir}/pixmaps/system-logo-white.png', text)
+    def test_release_replaces_fedora_asahi_remix_identity(self):
+        # fedora-asahi-remix-release-identity-* own /usr/lib/os-release and
+        # provide fedora-asahi-remix-release-identity, not Fedora's names, so
+        # the Fedora conflicts alone left rpm a file conflict on upgrade.
+        d = ROOT / 'packages' / 'aurora-release'
+        for spec in (d / 'aurora-release.spec', d / 'f45' / 'aurora-release.spec'):
+            with self.subTest(spec=str(spec.relative_to(ROOT))):
+                self.assertRegex(spec.read_text(), r'(?m)^Conflicts: fedora-asahi-remix-release-identity$')
+    def test_release_protects_the_desktop_from_removal(self):
+        # Fedora's Workstation and KDE identities do this in their own
+        # /etc/dnf/protected.d files; aurora-release replaces both.
+        d = ROOT / 'packages' / 'aurora-release'
+        self.assertEqual((d / 'aurora-desktop-protected.conf').read_text(), 'gnome-shell\nplasma-desktop\n')
+        for spec in (d / 'aurora-release.spec', d / 'f45' / 'aurora-release.spec'):
+            with self.subTest(spec=str(spec.relative_to(ROOT))):
+                text = spec.read_text()
+                self.assertRegex(text, r'(?m)^Source118: aurora-desktop-protected\.conf$')
+                self.assertIn('install -Dm644 %{SOURCE118} %{buildroot}%{_sysconfdir}/dnf/protected.d/aurora-desktop.conf\n', text)
+                self.assertIn('\n%config(noreplace) %{_sysconfdir}/dnf/protected.d/aurora-desktop.conf\n', text.split('%files', 1)[1])
+    def test_fedora44_tells_each_user_once_to_upgrade(self):
+        d = ROOT / 'packages' / 'aurora-release'
+        self.assertIn('fedora45-notice', (d / 'aurora-release.spec').read_text())
+        self.assertNotIn('fedora45-notice', (d / 'f45' / 'aurora-release.spec').read_text())
+        guide = (ROOT / 'docs/upgrade-fedora45.md').read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            stub = tmp / 'bin'
+            stub.mkdir()
+
+            def command(name, body):
+                (stub / name).write_text('#!/bin/sh\n' + body)
+                (stub / name).chmod(0o755)
+
+            def notice(mode, home):
+                return subprocess.run(['sh', str(d / 'fedora45-notice'), mode], check=True, text=True, capture_output=True,
+                                      env={'HOME': str(tmp / home), 'PATH': f'{stub}:/usr/bin:/bin',
+                                           'AURORA_NOTICE_RETRY_SECONDS': '0'}).stdout
+
+            text = notice('terminal', 'terminal')
+            commands = [line.strip() for line in text.splitlines() if line.startswith('  sudo ')]
+            self.assertEqual(len(commands), 3)
+            for line in commands:
+                self.assertIn(line + '\n', guide)
+            self.assertEqual(notice('terminal', 'terminal'), '')
+
+            log = tmp / 'log'
+            command('xdg-open', f'echo "open $1" >> {log}\n')
+            # No notification service: give up quietly and let a terminal tell them.
+            command('notify-send', f'echo try >> {log}\nexit 1\n')
+            notice('desktop', 'desktop')
+            self.assertEqual(log.read_text().splitlines(), ['try'] * 10)
+            log.unlink()
+            # It starts late, then the user presses the button.
+            command('notify-send', f'echo try >> {log}\n[ "$(wc -l < {log})" -ge 3 ] && echo guide\n')
+            notice('desktop', 'desktop')
+            self.assertEqual(log.read_text().splitlines()[:3], ['try'] * 3)
+            self.assertRegex(log.read_text(), r'open https://\S+/docs/upgrade-fedora45\.md\n$')
+            log.unlink()
+            notice('desktop', 'desktop')
+            self.assertFalse(log.exists())
+            self.assertEqual(notice('terminal', 'desktop'), '')
+    def test_release_gives_desktops_fedoras_firewalld_defaults(self):
+        # firewalld picks its desktop configuration from VARIANT_ID, which is
+        # aurora here; in the public zone AirPlay receivers cannot reach us.
+        d = ROOT / 'packages' / 'aurora-release'
+        for spec in (d / 'aurora-release.spec', d / 'f45' / 'aurora-release.spec'):
+            with self.subTest(spec=str(spec.relative_to(ROOT))):
+                self.assertRegex(spec.read_text(), r'(?m)^%posttrans\n%\{_libexecdir\}/aurora-release/firewalld-desktop-defaults \|\| :$')
+        standard, workstation = 'firewalld-standard.conf', 'firewalld-workstation.conf'
+        cases = (  # default target, firewalld.conf before, after
+            ('graphical.target', standard, workstation),
+            ('graphical.target', None, workstation),
+            ('graphical.target', 'firewalld-server.conf', 'firewalld-server.conf'),
+            ('graphical.target', 'a local file', 'a local file'),
+            ('graphical.target', 'edited', standard),  # another zone set behind the link
+            ('multi-user.target', standard, standard))
+        for target, before, after in cases:
+            with self.subTest(target=target, before=before), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                etc, actions, rules, commands = (root / n for n in ('etc/firewalld', 'actions', 'rules.d', 'bin'))
+                for directory in (etc, actions, rules, commands):
+                    directory.mkdir(parents=True)
+                for name in (standard, workstation, 'firewalld-server.conf'):
+                    (etc / name).write_text('DefaultZone=drop\n' if before == 'edited' else 'DefaultZone=public\n')
+                prefix = 'org.fedoraproject.FirewallD1'
+                for path in (actions / f'{prefix}.desktop.policy.choice', actions / f'{prefix}.server.policy.choice',
+                             rules / f'{prefix}.desktop.rules.choice'):
+                    path.write_text('')
+                (actions / f'{prefix}.policy').symlink_to(f'{prefix}.server.policy.choice')
+                conf = etc / 'firewalld.conf'
+                if before == 'a local file':
+                    conf.write_text(before)
+                elif before:
+                    conf.symlink_to(standard if before == 'edited' else before)
+                (commands / 'systemctl').write_text(f'#!/bin/sh\n[ "$1" = get-default ] && echo {target}\n')
+                (commands / 'systemctl').chmod(0o755)
+                script = (d / 'firewalld-desktop-defaults').read_text()
+                for real, fake in (('/etc/firewalld', etc), ('/usr/share/polkit-1/actions', actions),
+                                   ('/usr/share/polkit-1/rules.d', rules)):
+                    script = script.replace(real, str(fake))
+                subprocess.run(['sh', '-c', script], check=True,
+                               env={**os.environ, 'PATH': f'{commands}:{os.environ["PATH"]}'})
+                self.assertEqual(os.readlink(conf) if conf.is_symlink() else conf.read_text(), after)
+                self.assertEqual(os.readlink(actions / f'{prefix}.policy') == f'{prefix}.desktop.policy.choice',
+                                 after == workstation)
     def test_release_presets_sshd_off_ahead_of_fedora_default(self):
         # Fedora's 90-default.preset enables sshd.service; the desktop
         # identities that turned it off are replaced by aurora-release.
@@ -292,7 +398,6 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(dict(re.findall(r'(?m)^(Default\w+Sec)=(\S+)$', sys_conf)), {
             'DefaultTimeoutStopSec': '15s',
             'DefaultTimeoutAbortSec': '10s',
-            'DefaultDeviceTimeoutSec': '30s',
         })
         self.assertEqual(dict(re.findall(r'(?m)^(Default\w+Sec)=(\S+)$', user_conf)), {
             'DefaultTimeoutStopSec': '10s',
@@ -302,8 +407,17 @@ class SpecTests(unittest.TestCase):
         self.assertRegex(text, r'(?m)^Source\d+: 90-aurora-shutdown-timeouts\.conf$')
         self.assertRegex(text, r'(?m)^Source\d+: 90-aurora-user-shutdown-timeouts\.conf$')
         install = text.split('%install', 1)[1].split('%posttrans core', 1)[0]
-        self.assertIn('%{buildroot}%{_prefix}/lib/systemd/system.conf.d/90-aurora-shutdown-timeouts.conf', install)
-        self.assertIn('%{buildroot}%{_prefix}/lib/systemd/user.conf.d/90-aurora-shutdown-timeouts.conf', install)
+        sources = dict(re.findall(r'(?m)^Source(\d+): (\S+)$', text))
+        mappings = re.findall(
+            r'(?m)^install -Dm644 %\{SOURCE(\d+)\} %\{buildroot\}%\{_prefix\}'
+            r'/lib/systemd/(system|user)\.conf\.d/90-aurora-shutdown-timeouts\.conf$',
+            install,
+        )
+        self.assertCountEqual(
+            [(dest, sources[src]) for src, dest in mappings],
+            [('system', '90-aurora-shutdown-timeouts.conf'),
+             ('user', '90-aurora-user-shutdown-timeouts.conf')],
+        )
         core_files = text.split('%files core', 1)[1].split('%files selinux', 1)[0]
         self.assertIn('%{_prefix}/lib/systemd/system.conf.d/90-aurora-shutdown-timeouts.conf\n', core_files)
         self.assertIn('%{_prefix}/lib/systemd/user.conf.d/90-aurora-shutdown-timeouts.conf\n', core_files)
@@ -382,8 +496,21 @@ class SpecTests(unittest.TestCase):
         self.assertIn('/lib/dracut/modules.d/91aurora-usb4/module-setup.sh', text)
         core_files = text.split('%files core', 1)[1].split('%changelog', 1)[0]
         self.assertIn('%{_prefix}/lib/dracut/modules.d/91aurora-usb4/', core_files)
-        config = (ROOT / 'packages' / 'kernel-aurora' / 'config').read_text()
+        config = (ROOT / 'packages' / 'kernel-aurora' / 'required-config').read_text()
         self.assertIn('CONFIG_USB4_APPLE_SOC=m', config.splitlines())
+    def test_kernel_mesa_floor_has_the_epoch_of_each_release(self):
+        # Fedora 45's Mesa has an epoch and Fedora 44's has none. Without it in
+        # the kernel's Conflicts, every Fedora 45 Mesa counts as newer.
+        kernel = (ROOT / 'packages/kernel-aurora/kernel-aurora.spec').read_text()
+        block = re.search(r'(?ms)^%if 0%\{\?fedora\} >= 45\n(Conflicts: mesa.*?)^%else\n(.*?)^%endif', kernel)
+        new, old = block.groups() if block else (kernel, kernel)
+        for floors, recipe in ((old, 'mesa-aurora.spec'), (new, 'f45/mesa-aurora.spec')):
+            mesa = (ROOT / 'packages/mesa-aurora' / recipe).read_text()
+            epoch = re.search(r'(?m)^Epoch: (\d+)$', mesa)
+            prefix = f'{epoch[1]}:' if epoch else ''
+            for package in ('dri', 'vulkan'):
+                with self.subTest(recipe=recipe, package=package):
+                    self.assertRegex(floors, rf'(?m)^Conflicts: mesa-aurora-{package}-drivers < {prefix}27\.0\.0-10$')
     def test_initramfs_coldplugs_the_display_first(self):
         # F45's initramfs pivots before udev reaches the display; a pre-trigger
         # hook queues it (and its suppliers) ahead of systemd-udev-trigger.
@@ -671,6 +798,31 @@ class SpecTests(unittest.TestCase):
                           '%{buildroot}/usr/lib/asahi-boot/u-boot-nodtb.bin\n', uboot, rel)
             self.assertIn('/usr/lib/aurora-boot/u-boot-nodtb.bin\n', uboot, rel)
 
+    def test_aura_requires_its_minimum_uboot(self):
+        # 2026.07-33 is the first e03891d1 build on Fedora 44 and 45; update-aura checks the same source.
+        aura = (ROOT / 'packages/aura/aura.spec').read_text()
+        self.assertIn('Requires: uboot-aurora >= 2026.07-33\n', aura)
+        self.assertIsNone(re.search(r'(?m)^Requires:.*\buboot-aurora(?! >=)', aura))
+        self.assertIn("'20261220091928', 'e03891d1dcb8'",
+                      (ROOT / 'packages/update-aura/bootchain.py').read_text())
+        for rel in ('packages/uboot-aurora/uboot-aurora.spec', 'packages/uboot-aurora/f45/uboot-aurora.spec'):
+            uboot = (ROOT / rel).read_text()
+            self.assertIn('\nVersion: 2026.07\n', uboot, rel)
+            self.assertGreaterEqual(int(re.search(r'(?m)^Release: (\d+)', uboot)[1]), 33, rel)
+
+    def test_uboot_carries_the_source_key_update_aura_orders_by(self):
+        # update-aura's uboot_source() reads -aurora-src.<UTC commit time>-g<commit> from the banner.
+        for rel in ('packages/uboot-aurora/uboot-aurora.spec', 'packages/uboot-aurora/f45/uboot-aurora.spec'):
+            uboot = (ROOT / rel).read_text()
+            self.assertIn('Requires: update-aura >= 20261124-21\n', uboot, rel)
+            self.assertIn('if archive.pax_headers.get("comment") != sys.argv[2]:', uboot, rel)
+            self.assertIn("' %{SOURCE0} %{commit})\n", uboot, rel)
+            self.assertIn("printf -- '-aurora-src.%%s-g%%.12s\\n' \"$(date -u -d \"@$src_epoch\" +%%Y%%m%%d%%H%%M%%S)\" "
+                          '%{commit} > .scmversion\n', uboot, rel)
+            build = uboot.split('%build\n', 1)[1].split('%install\n', 1)[0]
+            self.assertLess(build.index('export SOURCE_DATE_EPOCH=$src_epoch\n'),
+                            build.index('make O=build-aurora apple_m1_defconfig\n'), rel)
+
     def test_fex_guest_mesa_moves_in_lockstep_with_the_host_mesa(self):
         def fields(name):
             text = (ROOT / 'packages' / name / (name + '.spec')).read_text()
@@ -689,6 +841,16 @@ class SpecTests(unittest.TestCase):
         self.assertIn('# aurora-builder: x86_64', guest[3].splitlines())
         self.assertIn('Requires: mesa-dri-drivers = %{version}-%{release}', guest[3])
         self.assertIn('Requires: mesa-vulkan-drivers = %{version}-%{release}', guest[3])
+    def test_fex_guest_layer_ships_the_expat_its_drivers_link(self):
+        # Fedora 45's x86 drivers need LIBEXPAT_2.9.0; the stock FEX image has 2.8.0.
+        for spec in (ROOT / 'packages/mesa-aurora-fex-guest').glob('**/mesa-aurora-fex-guest.spec'):
+            with self.subTest(spec=spec):
+                text = spec.read_text()
+                install = text.split('%install\n', 1)[1].split('%check\n', 1)[0]
+                self.assertIn('cp -P /usr/$d/libexpat.so.1 /usr/$d/libexpat.so.1.* $L/usr/$d/', install)
+                self.assertIn("the layer's expat lacks", text.split('%check\n', 1)[1])
+                self.assertRegex(text, r'(?m)^BuildRequires: .*expat\(x86-64\) expat\(x86-32\)')
+
     def test_aurora_sep_ships_the_touch_id_reset(self):
         sep = ROOT / 'packages/aurora-sep'
         self.assertRegex((sep / 'aurora-sep.spec').read_text(), r'(?m)^Requires: aurora-xart$')
@@ -989,14 +1151,18 @@ class SpecTests(unittest.TestCase):
         shell, flags, script = shlex.split(unit['Service']['ExecStart'])
         with tempfile.TemporaryDirectory() as tmp:
             mem_sleep = Path(tmp) / 'mem_sleep'
-            dropin = '90-aurora-m5-lid.conf'
+            dropin = '01-aurora-m5-lid.conf'
+            legacy_dropin = '90-aurora-m5-lid.conf'
             source = package / dropin
             destination = Path(tmp) / 'logind.conf.d' / dropin
+            legacy = Path(tmp) / 'logind.conf.d' / legacy_dropin
             script = script.replace('/sys/power/mem_sleep', shlex.quote(str(mem_sleep)))
             script = script.replace(f'/usr/share/aurora-m5-platform-config/{dropin}',
                                     shlex.quote(str(source)))
             script = script.replace(f'/run/systemd/logind.conf.d/{dropin}',
                                     shlex.quote(str(destination)))
+            script = script.replace(f'/run/systemd/logind.conf.d/{legacy_dropin}',
+                                    shlex.quote(str(legacy)))
             for modes, installs_policy in (
                 ('s2idle [deep]', True),
                 ('[s2idle] deep', False),
@@ -1004,12 +1170,15 @@ class SpecTests(unittest.TestCase):
                 (None, False),
             ):
                 with self.subTest(modes=modes):
+                    legacy.parent.mkdir(parents=True, exist_ok=True)
+                    legacy.write_text('[Login]\nHandleLidSwitch=suspend\n')
                     if modes is None:
                         mem_sleep.unlink()
                     else:
                         mem_sleep.write_text(modes + '\n')
                     subprocess.run([shell, flags, script], check=True, timeout=5)
                     self.assertEqual(destination.is_file(), installs_policy)
+                    self.assertFalse(legacy.exists())
                     if installs_policy:
                         self.assertEqual(destination.read_bytes(), source.read_bytes())
                         self.assertEqual(destination.stat().st_mode & 0o777, 0o644)
@@ -1023,15 +1192,17 @@ class SpecTests(unittest.TestCase):
 
         lid = configparser.ConfigParser(interpolation=None)
         lid.optionxform = str
-        lid.read_string((package / '90-aurora-m5-lid.conf').read_text())
+        lid.read_string((package / '01-aurora-m5-lid.conf').read_text())
         self.assertEqual(dict(lid['Login']), {
             'HandleLidSwitch': 'suspend',
             'HandleLidSwitchExternalPower': 'suspend',
-            'HandleLidSwitchDocked': 'suspend',
         })
+        self.assertNotIn('HandleLidSwitchDocked', lid['Login'])
         spec = (package / 'aurora-m5-platform-config.spec').read_text()
         self.assertIn('ln -s ../aurora-m5-sleep-policy.service '
                       '%{buildroot}%{_unitdir}/sysinit.target.wants/aurora-m5-sleep-policy.service', spec)
+        self.assertIn('rm -f /run/systemd/logind.conf.d/90-aurora-m5-lid.conf', spec)
+        self.assertIn('systemctl restart aurora-m5-sleep-policy.service', spec)
         self.assertNotIn('/system-sleep/', spec)
         self.assertNotIn('/90-aurora-m5-deep.conf', spec)
         platform = (ROOT / 'packages' / 'aurora-platform' / 'aurora-platform.spec').read_text()
@@ -1149,7 +1320,7 @@ class SpecTests(unittest.TestCase):
         self.assertIn('%{_mandir}/man8/aurora-speaker-stack.8*', audio)
         self.assertIn('aurora-speaker-stack migrate --on-upgrade', audio)
         upgrade = (ROOT / 'packages/aurora-speaker-upgrade/aurora-speaker-upgrade.spec').read_text()
-        self.assertRegex(upgrade, r'(?m)^Requires: speakerguardd-v2$')
+        self.assertRegex(upgrade, r'(?m)^Requires: speakerguardd-v2 >= 1\.0\.0~alpha\.2-0\.96$')
         self.assertIn('%{_presetdir}/50-aurora-speaker-upgrade.preset', upgrade)
         preset = (ROOT / 'packages/aurora-speaker-upgrade/50-aurora-speaker-upgrade.preset').read_text()
         self.assertRegex(preset, r'(?m)^enable aurora-speaker-upgrade\.service$')
@@ -1180,7 +1351,8 @@ class SpecTests(unittest.TestCase):
         for releasever in ('44', '45'):
             self.assertIn(f'baseurl=https://aurorasilicon.org/fedora-aurora/{releasever}/testing/aarch64\n',
                           repo.replace('$releasever', releasever))
-        for line in ['gpgcheck=1', 'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-aurora', 'skip_if_unavailable=False']:
+        for line in ['gpgcheck=1', 'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-aurora', 'skip_if_unavailable=False',
+                     'metadata_expire=6h']:
             self.assertIn('\n' + line + '\n', repo)
         self.assertNotIn('repo_gpgcheck', repo)
         # The metadata signature is checked too. auto_import_local_keys
@@ -1206,6 +1378,45 @@ class SpecTests(unittest.TestCase):
         self.assertRegex(core, r'(?m)^Requires: aurora-repos$')
         build = (ROOT / 'scripts' / 'build-rpm').read_text()
         self.assertIn('[[ $package == aurora-release || $package == aurora-repos ]] && vendor=()', build)
+
+    def test_aurora_repos_hides_fedoras_builds_of_the_forks(self):
+        # GNOME Software lists upgrades through dnf5daemon without the aurora
+        # repository's priority (#994); excludes on Fedora's repositories hide
+        # Fedora's builds of the forks from every libdnf5 user.
+        d = ROOT / 'packages' / 'aurora-repos'
+        spec = (d / 'aurora-repos.spec').read_text()
+        self.assertRegex(spec, r'(?m)^Source106: aurora-forks\.repo$')
+        self.assertIn('install -Dm644 %{SOURCE106} %{buildroot}/usr/share/dnf5/repos.override.d/60-aurora-forks.repo', spec)
+        self.assertIn('\n/usr/share/dnf5/repos.override.d/60-aurora-forks.repo\n', spec.split('%files', 1)[1])
+        text = (d / 'aurora-forks.repo').read_text()
+        override = configparser.ConfigParser(interpolation=None)
+        override.read_string(text)
+        self.assertEqual(override.sections(), ['fedora', 'updates*'])
+        lists = [override[s]['excludepkgs'].split() for s in override.sections()]
+        self.assertEqual(lists[0], lists[1])
+        names = lists[0]
+        self.assertEqual(names, sorted(set(names)))
+        self.assertFalse([n for n in names if set(n) & set('*?[],')])
+        for fork in ['NetworkManager', 'gnome-control-center', 'gnome-settings-daemon', 'libavcodec-free', 'abrt',
+                     'plasma-desktop', 'sddm-breeze', 'liblsp-audio-pipewire']:
+            self.assertIn(fork, names)
+        # Aurora's own packages and renamed forks never collide with Fedora's names.
+        self.assertFalse([n for n in names if n.startswith(('aurora-', 'kernel', 'mesa'))])
+        # The aurora repository itself is never excluded.
+        self.assertNotIn('[aurora', text)
+        # The file is what the generator writes from its own names.
+        script = ROOT / 'scripts' / 'check-fork-excludes'
+        with tempfile.TemporaryDirectory() as tmp:
+            listing = Path(tmp) / 'names'
+            listing.write_text('\n'.join(names) + '\n')
+            out = Path(tmp) / 'forks.repo'
+            subprocess.run([sys.executable, '-I', str(script), 'write', str(out), str(listing)], check=True)
+            self.assertEqual(out.read_text(), text)
+        for workflow in ['publish.yml', 'publish-edge.yml']:
+            self.assertIn('scripts/check-fork-excludes check packages/aurora-repos/aurora-forks.repo',
+                          (ROOT / '.github' / 'workflows' / workflow).read_text())
+        self.assertIn('bash /src/scripts/test-fork-excludes /src/packages/aurora-repos',
+                      (ROOT / '.github' / 'workflows' / 'checks.yml').read_text())
     def test_splash_keeps_the_bootloader_logo_in_place(self):
         # aura draws its 128 or 256 px logo at ((w - size) / 2, (h - size) / 2) on
         # black; the splash draws the same images the same way, in device pixels.
@@ -1430,11 +1641,22 @@ class SpecTests(unittest.TestCase):
         self.assertRegex(main, r'(?m)^Requires: aurora-userpages$')
         package = spec.split('%package -n aurora-userpages', 1)[1].split('%description -n aurora-userpages', 1)[0]
         self.assertNotIn('installonlypkg', package)
-        self.assertIn('\nmake -C tools/aurora-userpages\n', spec.split('%build', 1)[1].split('%install', 1)[0])
-        self.assertIn('install -Dm755 tools/aurora-userpages/userpages %{buildroot}%{_bindir}/userpages', spec)
+        self.assertIn('\nmake -C aurora-userpages/tools/aurora-userpages\n', spec.split('%build', 1)[1].split('%install', 1)[0])
+        self.assertIn('install -Dm755 aurora-userpages/tools/aurora-userpages/userpages %{buildroot}%{_bindir}/userpages', spec)
         files = spec.split('%files -n aurora-userpages', 1)[1].split('%changelog', 1)[0]
         self.assertIn('%{_bindir}/userpages\n', files)
         self.assertIn('%{_docdir}/aurora-userpages/\n', files)
+
+    def test_kernel_core_requires_its_matching_modules(self):
+        spec = (ROOT / 'packages' / 'kernel-aurora' / 'kernel-aurora.spec').read_text()
+        core = spec.split('%package core', 1)[1].split('%description core', 1)[0]
+        self.assertIn('Requires: kernel-aurora-modules-extra = %{version}-%{release}', core.splitlines())
+
+    def test_kernel_modules_require_the_usb_wifi_firmware(self):
+        # dnf never adds these for a Recommends: linux-firmware has one already.
+        spec = (ROOT / 'packages' / 'kernel-aurora' / 'kernel-aurora.spec').read_text()
+        package = spec.split('%package modules-extra', 1)[1].split('%description modules-extra', 1)[0]
+        self.assertRegex(package, r'(?m)^Requires: mt7xxx-firmware realtek-firmware$')
 
     def test_page_size_launcher_removes_the_old_user4k_argument_once(self):
         spec = (ROOT / 'packages' / 'kernel-aurora' / 'kernel-aurora.spec').read_text()
@@ -1801,6 +2023,81 @@ class SpecTests(unittest.TestCase):
         version = re.search(r'(?m)^%global sysroot_version (\S+)$', spec).group(1)
         self.assertEqual(sysroot['archive_file'], f'fex-sysroot-{version}.tar.gz')
 
+    def test_fex_steam_tool_ships_vulkan_thunks_at_config_template_paths(self):
+        spec = (ROOT / 'packages' / 'fex-emu' / 'fex-emu.spec').read_text()
+        self.assertRegex(spec, r'(?m)^%bcond thunks 1$')
+        steamtool = '/usr/share/steam/compatibilitytools.d/fex-aurora'
+        self.assertRegex(spec, r'(?m)^%global steamtool %\{_datadir\}/steam/compatibilitytools\.d/fex-aurora$')
+
+        def expand_macros(pattern):
+            return (pattern
+                    .replace('%{steamtool}', steamtool)
+                    .replace('%{_datadir}', '/usr/share')
+                    .replace('%{_libdir}', '/usr/lib64'))
+
+        req_excl = re.search(r'(?m)^%global __requires_exclude_from (\S+)$', spec).group(1)
+        prov_excl = re.search(r'(?m)^%global __provides_exclude_from (\S+)$', spec).group(1)
+        req_re = re.compile(expand_macros(req_excl))
+        prov_re = re.compile(expand_macros(prov_excl))
+        for guest_path in (
+            '/usr/share/fex-emu/GuestThunks/libvulkan-guest.so',
+            '/usr/share/fex-emu/GuestThunks_32/libGL-guest.so',
+            f'{steamtool}/usr/share/fex-emu/GuestThunks/libvulkan-guest.so',
+            f'{steamtool}/usr/share/fex-emu/GuestThunks_32/libGL-guest.so',
+        ):
+            self.assertRegex(guest_path, req_re)
+            self.assertRegex(guest_path, prov_re)
+        for host_path in (
+            '/usr/lib64/fex-emu/HostThunks/libvulkan-host.so',
+            '/usr/lib64/fex-emu/HostThunks_32/libvulkan-host.so',
+            f'{steamtool}/usr/lib/aarch64-linux-gnu/fex-emu/HostThunks/libvulkan-host.so',
+            f'{steamtool}/usr/lib/aarch64-linux-gnu/fex-emu/HostThunks_32/libvulkan-host.so',
+        ):
+            self.assertNotRegex(host_path, req_re)
+            self.assertRegex(host_path, prov_re)
+
+        install = spec.split('\n%install\n', 1)[1].split('\n%check\n', 1)[0]
+        install_thunks = install.split('\n%if %{with thunks}\n', 1)[1].split('\n%endif\n', 1)[0] + '\n'
+        self.assertIn(
+            'cp -a %{buildroot}%{_libdir}/fex-emu/HostThunks %{buildroot}%{_libdir}/fex-emu/HostThunks_32 \\\n'
+            '  %{buildroot}%{steamtool}/usr/lib/aarch64-linux-gnu/fex-emu/\n',
+            install_thunks,
+        )
+        self.assertIn(
+            'cp -a %{buildroot}%{_datadir}/fex-emu/GuestThunks %{buildroot}%{_datadir}/fex-emu/GuestThunks_32 \\\n'
+            '  %{buildroot}%{steamtool}/usr/share/fex-emu/\n',
+            install_thunks,
+        )
+        self.assertNotIn('ln -s', install_thunks)
+
+        check = spec.split('\n%check\n', 1)[1].split('\n%postun\n', 1)[0]
+        check_thunks = check.split('\n%if %{with thunks}\n', 1)[1].split('\n%endif\n', 1)[0]
+        for expected in (
+            'test -f %{buildroot}%{steamtool}/usr/share/fex-emu/ThunksDB.json\n',
+            'test -f %{buildroot}%{steamtool}/usr/lib/aarch64-linux-gnu/fex-emu/HostThunks/libvulkan-host.so\n',
+            'test -f %{buildroot}%{steamtool}/usr/share/fex-emu/GuestThunks/libvulkan-guest.so\n',
+            "cfg['ThunkHostLibs']",
+            "cfg['ThunkGuestLibs']",
+            'ConfigTemplate.json',
+        ):
+            self.assertIn(expected, check_thunks)
+
+        steam_files = spec.split('\n%files steam\n', 1)[1].split('\n%files ', 1)[0].strip().splitlines()
+        self.assertEqual(steam_files, ['%{steamtool}/'])
+        thunks_files = spec.split('\n%files thunks\n', 1)[1].split('\n%endif\n', 1)[0].strip().splitlines()
+        for entry in thunks_files:
+            self.assertFalse(entry.startswith('%{steamtool}'), entry)
+
+    def test_remote_play_uses_host_codecs(self):
+        spec = (ROOT / 'packages/aurora-steam-native/aurora-steam-native.spec').read_text()
+        self.assertIn('ExclusiveArch: aarch64', spec)
+        self.assertNotIn('BuildArch: noarch', spec)
+        for pc in ('libavcodec', 'libavutil', 'libva', 'gbm'):
+            self.assertIn(f'pkgconfig({pc})', spec)
+        self.assertIn('Recommends: aurora-avd-codecs', spec)
+        self.assertIn('make -C remote-play install DESTDIR=%{buildroot} libexecdir=%{lib}/libexec', spec)
+        self.assertIn('make -C remote-play check', spec.split('%check\n', 1)[1])
+
     def test_steam_is_the_native_arm64_launcher(self):
         d = ROOT / 'packages' / 'aurora-steam-native'
         spec = (d / 'aurora-steam-native.spec').read_text()
@@ -1812,6 +2109,14 @@ class SpecTests(unittest.TestCase):
             self.assertRegex(spec, rf'(?m)^Requires: {requirement}$')
         # Fedora installs the launcher on PATH, not where the upstream default looks.
         self.assertIn("s,@USERPAGES@,%{_bindir}/userpages,", spec)
+        main_files = spec.split('%files\n', 1)[1].split('%files -n steam', 1)[0]
+        for tool in ('aurora-fex-vk', 'aurora-core-pin'):
+            self.assertIn(f'install -Dm755 bin/{tool} %{{buildroot}}%{{lib}}/bin/{tool}\n', spec)
+            self.assertIn(f'%{{_bindir}}/{tool}\n', main_files)
+        self.assertIn('install -Dm755 libexec/aurora-core-pinner %{buildroot}%{lib}/libexec/aurora-core-pinner\n', spec)
+        check_section = spec.split('%check\n', 1)[1].split('%files\n', 1)[0]
+        for test_script in ('tests/test-aurora-core-pinner.py', 'tests/test-aurora-fex-vk.py'):
+            self.assertIn(test_script, check_section)
         wrapper = (d / 'steam').read_text()
         self.assertIn('userpages=${AURORA_USERPAGES_LAUNCHER:-@USERPAGES@}\nexport AURORA_USERPAGES_LAUNCHER=$userpages\n', wrapper)
         self.assertIn('"$userpages" 4k true', wrapper)
@@ -2012,6 +2317,8 @@ class SpecTests(unittest.TestCase):
         for path in ('%{_bindir}/aurora-diag', '%{_bindir}/aurora-panic-log', '%{_datadir}/aurora-diag'):
             self.assertIn(path, files)
         self.assertRegex(text, r'(?m)^Requires: python3$')
+        self.assertRegex(text, r'(?m)^Recommends: wayland-utils$')
+        self.assertNotRegex(text, r'(?m)^Requires:.*\bwayland-utils\b')
         for spec in (ROOT / 'packages').glob('*/*.spec'):
             if spec.parent.name != 'aurora-diag':
                 self.assertNotRegex(spec.read_text(), r'(?m)^(Requires|Recommends|Supplements)(\(\w+\))?:.*\baurora-diag\b', spec.name)
@@ -2049,4 +2356,14 @@ class SpecTests(unittest.TestCase):
         platform = (ROOT / 'packages/aurora-platform/aurora-platform.spec').read_text()
         core = platform.split('%package core', 1)[1].split('%description core', 1)[0]
         self.assertRegex(core, r'(?m)^Requires: .*\baurora-cec\b')
+    def test_aurora_control_packaged_and_required_by_platform_core(self):
+        pin = json.loads((ROOT / 'sources.json').read_text())['aurora-control']
+        spec = (ROOT / 'packages/aurora-control/aurora-control.spec').read_text()
+        self.assertIn(f"%global commit {pin['commit']}", spec)
+        self.assertIn(f"Version: {pin['version']}", spec)
+        self.assertIn('make install-control', spec)
+        self.assertIn('python3 -m unittest tests.test_control', spec)
+        platform = (ROOT / 'packages/aurora-platform/aurora-platform.spec').read_text()
+        core = platform.split('%package core', 1)[1].split('%description core', 1)[0]
+        self.assertRegex(core, r'(?m)^Requires: aurora-control$')
 if __name__ == '__main__': unittest.main()

@@ -3,7 +3,7 @@
 
 Name: aurora-sep
 Version: 1
-Release: 38%{?dist}
+Release: 42%{?dist}
 Summary: SEP trusted-key and fingerprint integration for Aurora
 License: GPL-2.0-only
 URL: https://github.com/aurora-silicon/linux
@@ -34,6 +34,8 @@ Source23: powerdevilrc
 Source25: aurora-sep
 Source26: sleep-aurora-sep.conf
 Source27: 20-aurora-suspend.conf
+Source28: aurora-sep-identity-mirror
+Source29: aurora-sep-identity-mirror.service
 BuildArch: noarch
 BuildRequires: systemd-rpm-macros fprintd authselect-libs
 BuildRequires: selinux-policy-devel make bzip2
@@ -102,6 +104,7 @@ unit() {
 unit %{SOURCE0} %{SOURCE1} aurora-sep-load
 unit %{SOURCE5} %{SOURCE6} aurora-sep-ready
 unit %{SOURCE16} %{SOURCE17} aurora-sep-greeter-fingerprint
+unit %{SOURCE28} %{SOURCE29} aurora-sep-identity-mirror
 install -Dpm0644 %{SOURCE11} %{buildroot}%{_unitdir}/aurora-sep.timer
 install -Dpm0644 %{SOURCE12} %{buildroot}%{_prefix}/lib/modprobe.d/aurora-sep-load.conf
 install -Dpm0755 %{SOURCE25} %{buildroot}%{_bindir}/aurora-sep
@@ -152,10 +155,10 @@ install -Dpm0644 %{modulename}.pp.bz2 \
 %{_libexecdir}/aurora/authselect-vendor-local || :
 
 %post
-%systemd_post aurora-sep.timer aurora-sep.service aurora-sep-ready.service aurora-touchid-setup.service aurora-sep-greeter-fingerprint.service
+%systemd_post aurora-sep.timer aurora-sep.service aurora-sep-ready.service aurora-sep-identity-mirror.service aurora-touchid-setup.service aurora-sep-greeter-fingerprint.service
 
 %preun
-%systemd_preun aurora-sep.timer aurora-sep.service aurora-sep-ready.service aurora-touchid-setup.service aurora-sep-greeter-fingerprint.service
+%systemd_preun aurora-sep.timer aurora-sep.service aurora-sep-ready.service aurora-sep-identity-mirror.service aurora-touchid-setup.service aurora-sep-greeter-fingerprint.service
 
 %postun
 if [ "$1" -eq 0 ] && [ -e %{_sysconfdir}/authselect/authselect.conf ]; then
@@ -167,7 +170,20 @@ if [ "$1" -eq 0 ] && [ -e %{_sysconfdir}/authselect/authselect.conf ]; then
     authselect apply-changes >/dev/null 2>&1 || :
 fi
 # The handoff is once per boot, so do not restart the loader on upgrade.
-%systemd_postun aurora-sep.timer aurora-sep.service aurora-sep-ready.service aurora-touchid-setup.service aurora-sep-greeter-fingerprint.service
+%systemd_postun aurora-sep.timer aurora-sep.service aurora-sep-ready.service aurora-sep-identity-mirror.service aurora-touchid-setup.service aurora-sep-greeter-fingerprint.service
+
+%posttrans
+# The loader only attaches once. Repair a missing or stale mirror before
+# the first reboot with the new Stage 2, even if SEP already ran this boot.
+# The systemd file trigger can reload units after this scriptlet.
+if [ -d /run/systemd/system ]; then
+    for diag in /sys/bus/platform/devices/*.sep/diag/os_identity; do
+        [ -f "$diag" ] || continue
+        systemctl daemon-reload || exit 1
+        systemctl start aurora-sep-identity-mirror.service || exit 1
+        break
+    done
+fi
 
 %pre selinux
 %selinux_relabel_pre -s %{selinuxtype}
@@ -225,6 +241,7 @@ fi
 %{_libexecdir}/aurora-sep-ready
 %{_bindir}/aurora-sep
 %{_libexecdir}/aurora-sep-greeter-fingerprint
+%{_libexecdir}/aurora-sep-identity-mirror
 %{_sbindir}/aurora-touchid-setup
 %{_libexecdir}/aurora/touchid-setup-needed
 %{_libexecdir}/aurora/extract-mesa-calibration
@@ -238,6 +255,7 @@ fi
 %{_unitdir}/aurora-sep-ready.service
 %{_unitdir}/aurora-touchid-setup.service
 %{_unitdir}/aurora-sep-greeter-fingerprint.service
+%{_unitdir}/aurora-sep-identity-mirror.service
 %{_unitdir}/aurora-sep.timer
 %dir %{_unitdir}/fprintd.service.d
 %{_unitdir}/fprintd.service.d/aurora-sep.conf
@@ -257,6 +275,26 @@ fi
 %ghost %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/%{modulename}
 
 %changelog
+* Thu Dec 24 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-42
+- powerdevilrc: lower the panel to 60 % instead of 30 % when the battery is
+  low, about as bright as before now that KDE's brightness steps look even.
+
+* Mon Dec 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-41
+- aurora-sep-ready: when the driver reports diag/restore=refused, name the
+  likely cause (an OS-identity mismatch after a Stage 2 update) and the fix
+  (start aurora-sep-identity-mirror.service and reboot; do not re-enrol)
+  instead of saying the restore did not run.
+
+* Thu Dec 17 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-40
+- aurora-sep-identity-mirror: read apple_sep.os-uuid-hi/-lo written with
+  dashes, which the kernel takes as the same parameters.
+
+* Thu Dec 17 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-39
+- aurora-sep-identity-mirror: after the driver attaches, mirror an explicit
+  apple_sep.os_uuid_hi/lo identity to aurora/sep-os-identity on the system
+  ESP for aura Stage 2, and remove that file when the kernel uses
+  /chosen/apfs-preboot-uuid. Started by aurora-sep.service.
+
 * Wed Dec 16 2026 Aurora Silicon <hey@djdev.me> - 1-38
 - authselect-vendor-local: gate the pam_unix default=2 jump and pam_permit.so
   behind with-fingerprint in system-auth and password-auth so disabling

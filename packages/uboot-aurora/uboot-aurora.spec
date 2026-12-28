@@ -1,8 +1,8 @@
 %global debug_package %{nil}
-%global commit 870bd78147ddbce0f8ef2e3aceb05f099df3835b
+%global commit e4210140203277a7bed9546da5e958fd53d15e81
 Name: uboot-aurora
 Version: 2026.07
-Release: 22%{?dist}
+Release: 35%{?dist}
 Summary: Aurora U-Boot for Apple Silicon
 License: GPL-2.0-or-later
 URL: https://github.com/aurora-silicon/u-boot
@@ -10,16 +10,32 @@ Source0: uboot-aurora-%{commit}.tar.gz
 ExclusiveArch: aarch64
 Provides: uboot-images-armv8
 Conflicts: uboot-images-armv8
-Requires: update-aura >= 20261107
+# update-aura orders U-Boot images by the source key below.
+Requires: update-aura >= 20261124-21
+# Linux must retain the live MTP mappings on DART v2.4 (linux#6264).
+Requires: (kernel-aurora-core >= 7.3.0-67 if kernel-aurora-core)
 BuildRequires: gcc make bc bison flex dtc python3 python3-pyelftools swig openssl-devel openssl-devel-engine gnutls-devel perl-interpreter
 
 %description
 Aurora U-Boot for Apple Silicon. Built from the recorded Aurora source revision.
 
 %prep
-%autosetup -n u-boot-870bd78147ddbce0f8ef2e3aceb05f099df3835b
+%autosetup -n u-boot-e4210140203277a7bed9546da5e958fd53d15e81
 
 %build
+# update-aura orders U-Boot images by source, never by build time: put the
+# source commit's UTC commit time and the commit in the version (.scmversion),
+# and build at that time (SOURCE_DATE_EPOCH) so the banner date is the source's.
+# GitHub's archive records the commit and sets every member's time to its commit time.
+src_epoch=$(python3 -c 'import sys, tarfile
+with tarfile.open(sys.argv[1]) as archive:
+    member = archive.next()
+    if archive.pax_headers.get("comment") != sys.argv[2]:
+        sys.exit("Source0 is not an archive of commit " + sys.argv[2])
+    print(member.mtime)' %{SOURCE0} %{commit})
+test -n "$src_epoch"
+printf -- '-aurora-src.%%s-g%%.12s\n' "$(date -u -d "@$src_epoch" +%%Y%%m%%d%%H%%M%%S)" %{commit} > .scmversion
+export SOURCE_DATE_EPOCH=$src_epoch
 make O=build-aurora apple_m1_defconfig
 make O=build-aurora %{?_smp_mflags}
 
@@ -37,6 +53,34 @@ ln -s ../aurora-boot/u-boot-nodtb.bin %{buildroot}/usr/lib/asahi-boot/u-boot-nod
 /usr/lib/asahi-boot/u-boot-nodtb.bin
 
 %changelog
+* Thu Dec 24 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-35
+- 14-inch and 16-inch MacBook Pro with M2 Max: the built-in keyboard and
+  trackpad no longer stop working in Linux. They no longer work in the
+  boot menu there; a USB keyboard does (U-Boot e42101402032: d1c688d19b53
+  plus u-boot#163).
+
+* Wed Dec 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-34
+- Fix a reset on every boot of the M5 Ultra Mac Studio: map the registers of
+  its second die (U-Boot d1c688d19b53: e03891d1dcb8 plus u-boot#156).
+
+* Sun Dec 20 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-33
+- Boot only this installation's ESP on every Mac; USB boots on request
+  (run aurora_usb) (U-Boot e03891d1dcb8, u-boot#145, u-boot#146).
+
+* Thu Dec 17 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-32
+- Retain ASC4 MTP keyboards through Linux handoff and keep USB preboot
+  when the internal keyboard is unavailable (U-Boot 2b7cca5bb0c8).
+
+* Wed Dec 16 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-31
+- Put the source key (commit time and commit) in U-Boot's version and build at
+  the commit time, so update-aura orders U-Boot images by source.
+
+* Wed Dec 16 2026 Aurora Silicon - 2026.07-30
+- Update Apple MTP handoff and DART handling (1a09488a581d).
+
+* Wed Dec 16 2026 Aurora Silicon - 2026.07-29
+- Update Apple SPI FIFO and clock bounds (3d9a80e89687).
+
 * Mon Dec 14 2026 Aurora Silicon - 2026.07-22
 - Map all Apple DRAM banks and support T8152 EFI boot (870bd78147dd).
 
