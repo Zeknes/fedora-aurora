@@ -49,8 +49,11 @@ PACKAGES = {
         # The tg3 driver needs tigon/tg357766.bin for BCM57766 Ethernet.
         "linux-firmware",
         "amd-gpu-firmware", "intel-gpu-firmware", "nvidia-gpu-firmware",
-        # USB Wi-Fi adapters work when plugged in, also as the only way online.
-        "mt7xxx-firmware", "realtek-firmware",
+        # USB Wi-Fi and Thunderbolt/PCIe wireless adapters work when plugged in,
+        # also as the only way online; listing iwlwifi-mvm-firmware here also
+        # drops upstream's inherited <ignore> so aurora-extra-hardware-firmware
+        # resolves cleanly in dnf5.
+        "mt7xxx-firmware", "realtek-firmware", "iwlwifi-mvm-firmware",
         # Flatpak apps load GL and Vulkan from the runtime's GL extension, not
         # the host: without GL.aurora they run Flathub's GL.default Mesa.
         "aurora-flatpak-gl",
