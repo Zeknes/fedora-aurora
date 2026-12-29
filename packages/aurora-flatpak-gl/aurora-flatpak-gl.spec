@@ -17,9 +17,9 @@
 #
 # Source10 is mandatory. scripts/build-rpm builds it for both supported
 # runtimes (or consumes AURORA_FLATPAK_GL_REPO_TAR). Never publish settings alone.
-%{!?commit:%global commit f5ca52e745b68e061efaf0a175c2283cbff0633f}
+%{!?commit:%global commit 3a87c2abd44db708f90d486c9ce5884abd63bcc8}
 %{!?host_version:%global host_version 27.0.0}
-%{!?host_release:%global host_release 22%{?dist}.aurora}
+%{!?host_release:%global host_release 23%{?dist}.aurora}
 %global shortcommit %{sub %{commit} 1 12}
 %global debug_package %{nil}
 %global __requires_exclude_from ^%{_datadir}/aurora-flatpak-gl/
@@ -104,8 +104,8 @@ fi
 %{_datadir}/aurora-flatpak-gl/
 
 %changelog
-* Tue Dec 29 2026 DjDeveloperr <hey@djdev.me> - 27.0.0-22
-- Pin Mesa at f5ca52e745b6 (aurora-wip).
+* Tue Dec 29 2026 DjDeveloperr <hey@djdev.me> - 27.0.0-23
+- Pin Mesa at 3a87c2abd44d (release/20270102).
 
 * Thu Dec 24 2026 Erik Bourget <erik@ebourget.net> - 27.0.0-21
 - Pin Mesa at 6e98bc6c8765. 64-bit x86 programs get OpenGL in Steam's
