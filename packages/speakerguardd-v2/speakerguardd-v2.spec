@@ -1,6 +1,6 @@
-%global commit aada1a356c8713039c4bc4c3754197a8c4ef53c5
+%global commit 1d67bd0f2d058dbb8a077c2c6c84677863eaa1fc
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
-%global snapdate 20261229
+%global snapdate 20261230
 %global selinuxtype targeted
 %global modulename speakerguardd
 # The crates this package ships; the rig and benchmark crates stay out.
@@ -280,11 +280,12 @@ fi
 %ghost %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/%{modulename}
 
 %changelog
-* Tue Dec 29 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.0.0~alpha.2-0.97.20261229gitaada1a356c87
-- Serialize first-boot speaker preparation between aurora-speaker-upgrade and
-  speakerguardd-v2-provision, resolve the packaged speakerguardd-v2-graph.service
-  unit in every session restart path, and retry cannot-run self-checks in the
-  same session (speakerguardd#522).
+* Wed Dec 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.0.0~alpha.2-0.97.20261230git1d67bd0f2d05
+- Update to speakerguardd main 1d67bd0f2d05 (speakerguardd#522, #498, #515,
+  #511, #510, #513, #518, #520): serialize first-boot speaker preparation with
+  aurora-speaker-upgrade, cap first-boot desktop wait to one shared 3 s budget,
+  keep WirePlumber from opening the microphone card at login, and include
+  current voicing/supervisor/session fixes.
 
 * Thu Dec 24 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.0.0~alpha.2-0.96.20261224git2be6c1831cd5
 - The speakers are ready before the first desktop after setup appears
