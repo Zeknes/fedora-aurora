@@ -1,4 +1,4 @@
-%global commit 32d9a1aabbd14c1783d538d5717bd8836b742e5e
+%global commit aada1a356c8713039c4bc4c3754197a8c4ef53c5
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
 %global snapdate 20261229
 %global selinuxtype targeted
@@ -163,7 +163,7 @@ grep -qx 'Unit=speakerguardd-v2-seat.service' speakerguardd-v2-seat.path
 grep -qx "ExecCondition=$lx/speakerguardd-provision is-seat" speakerguardd-v2-session.service
 grep -q "^ExecStart=$lx/speakerguardd-session " speakerguardd-v2-session.service
 # The first desktop waits briefly while first-boot setup runs (speakerguardd#498).
-grep -qx "ExecStart=$lx/speakerguardd-provision wait-ready --timeout 30" speakerguardd-v2-ready.service
+grep -qx "ExecStart=$lx/speakerguardd-provision wait-ready --timeout 3" speakerguardd-v2-ready.service
 grep -qx 'WantedBy=graphical-session-pre.target' speakerguardd-v2-ready.service
 grep -qx 'Before=sleep.target' speakerguardd-v2-sleep.service
 grep -qx "ExecStart=$lx/speakerguardd-provision sleep --unit speakerguardd-v2.service" speakerguardd-v2-sleep.service
@@ -280,7 +280,7 @@ fi
 %ghost %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/%{modulename}
 
 %changelog
-* Tue Dec 29 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.0.0~alpha.2-0.97.20261229git32d9a1aabbd1
+* Tue Dec 29 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.0.0~alpha.2-0.97.20261229gitaada1a356c87
 - Serialize first-boot speaker preparation between aurora-speaker-upgrade and
   speakerguardd-v2-provision, resolve the packaged speakerguardd-v2-graph.service
   unit in every session restart path, and retry cannot-run self-checks in the
