@@ -11,9 +11,9 @@
 #            --define 'host_release 0.12.aurora.borealis.<12-hex>%%{?dist}' ...
 # Both lines provide mesa-dri-drivers and mesa-vulkan-drivers at their own
 # version-release, which is what this package requires.
-%{!?commit:%global commit 3a87c2abd44db708f90d486c9ce5884abd63bcc8}
+%{!?commit:%global commit f14211159e1850bc9461d7ef7b3cd59d213527e8}
 %{!?host_version:%global host_version 27.0.0}
-%{!?host_release:%global host_release 23%{?dist}.aurora}
+%{!?host_release:%global host_release 24%{?dist}.aurora}
 %{!?host_epoch:%global host_epoch 1}
 %global debug_package %{nil}
 # Fedora's x86_64 build flags carry -m64 and would turn the i686 build into a
@@ -255,8 +255,8 @@ fi
 %{_presetdir}/80-aurora-fex-mesa.preset
 
 %changelog
-* Tue Dec 29 2026 DjDeveloperr <hey@djdev.me> - 1:27.0.0-23
-- Pin Mesa at 3a87c2abd44d (release/20270102).
+* Wed Dec 30 2026 DjDeveloperr <hey@djdev.me> - 1:27.0.0-24
+- Pin Mesa at f14211159e18 (release/20270102).
 - Ship a static x86-64 ldconfig in the guest layer for Steam/FEX.
 
 * Thu Dec 24 2026 Erik Bourget <erik@ebourget.net> - 1:27.0.0-21
