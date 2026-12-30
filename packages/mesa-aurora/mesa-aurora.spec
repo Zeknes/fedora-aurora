@@ -8,7 +8,7 @@
 %global _lto_cflags %{nil}
 Name: mesa-aurora
 Version: 27.0.0
-Release: 21%{?dist}.aurora
+Release: 25%{?dist}.aurora
 Summary: Aurora OpenGL, Vulkan and VA-API drivers for Apple Silicon and PCIe eGPUs
 License: MIT
 URL: https://github.com/aurora-silicon/mesa
@@ -272,6 +272,9 @@ strings "$vulkan_driver" | grep -F "Mesa " | grep -F "(git-$(echo %{commit} | cu
 %{_libdir}/libRusticlOpenCL.so
 
 %changelog
+* Wed Dec 30 2026 DjDeveloperr <hey@djdev.me> - 27.0.0-25
+- Rebuild in step with the Fedora runtime fix in aurora-flatpak-gl (#1092).
+
 * Thu Dec 24 2026 Erik Bourget <erik@ebourget.net> - 27.0.0-21
 - Pin Mesa at 6e98bc6c8765. 64-bit x86 programs get OpenGL in Steam's
   container again; Cyberpunk 2077's launcher stopped with "Failed to create
