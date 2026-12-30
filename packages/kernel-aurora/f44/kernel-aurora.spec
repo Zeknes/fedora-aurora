@@ -1,4 +1,4 @@
-%global commit e5cabc0dab7bac040d7c16d7d98eda3f22e8aa28
+%global commit 17ca72a37d6ce871523088830d7c8886424c9eb8
 # APFS (aurora-silicon/apfs kmod/) is built with this kernel and installed
 # with its modules, so modules_install signs it with this build's key and
 # 'modprobe apfs' works on a stock install. Pinned in sources.json.
@@ -18,7 +18,7 @@
 %global ctxr_execmem 1
 Name: kernel-aurora
 Version: 7.3.0
-Release: 90%{?dist}.aurora
+Release: 91%{?dist}.aurora
 Summary: Aurora kernel for Apple Silicon Macs
 License: GPL-2.0-only
 URL: https://github.com/aurora-silicon/linux
@@ -249,6 +249,18 @@ fi
 %{_docdir}/aurora-userpages/
 
 %changelog
+* Thu Dec 31 2026 Aurora Silicon <hey@djdev.me> - 7.3.0-91
+- A last kernel for Fedora 44, with fixes that were missing here.
+  Please update to Fedora 45.
+- M1 and M2 graphics on macOS 27.2 firmware: split the 48-slot GPU command
+  pool into separate compute and render budgets (linux#8653), preventing
+  graphics stalls when WebGL and compute workloads run concurrently.
+- Fans react to the temperature of the chip and slow down gradually.
+- The screen changes its brightness evenly, without steps.
+- Graphics fixes for Macs with M3, M4 and M5.
+- MacBook Neo: Wi-Fi no longer stops when the access point holds packets
+  back for a while or after a sleep.
+
 * Tue Dec 29 2026 Aurora Silicon <hey@djdev.me> - 7.3.0-90
 - MacBook Air with M4: no more restart when signing in to KDE Plasma with
   the display set to "Prefer color accuracy".
