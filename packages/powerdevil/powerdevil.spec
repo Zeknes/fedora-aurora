@@ -3,9 +3,9 @@ ExcludeArch: %{ix86}
 Name:    powerdevil
 Version: 6.8.4
 %if 0%{?fedora} >= 45
-Release: 2%{?dist}.aurora1
+Release: 2%{?dist}.aurora2
 %else
-Release: 1%{?dist}.aurora1
+Release: 1%{?dist}.aurora2
 %endif
 Summary: Manages the power consumption settings of a Plasma Shell
 
@@ -14,6 +14,7 @@ URL:     https://invent.kde.org/plasma/%{name}
 
 Source0: https://download.kde.org/%{stable_kf6}/plasma/%{version}/%{name}-%{version}.tar.xz
 Patch0:  0001-external-drm-connector-backlight.patch
+Patch1:  0002-backlight-skip-disconnected-connector-edid-retries.patch
 
 BuildRequires:  gcc-c++
 BuildRequires:  cmake
@@ -157,6 +158,10 @@ rm -fv %{buildroot}/%{_libdir}/libpowerdevil{configcommonprivate,core,ui}.so
 
 
 %changelog
+* Wed Dec 30 2026 Zeknes <zeknes@163.com> - 6.8.4-2.aurora2
+- Avoid arming EDID retry timers for disconnected external DRM connectors
+  (6.8.4-1.fc44.aurora2 on Fedora 44, 6.8.4-2.fc45.aurora2 on Fedora 45).
+
 * Wed Dec 30 2026 DjDeveloperr <hey@djdev.me> - 6.8.4-2.aurora1
 - Package PowerDevil 6.8.4 with external DRM connector backlight support
   (e.g. Apple DCP dcp-DP-*-bl for Apple Studio Display) so KWin matches

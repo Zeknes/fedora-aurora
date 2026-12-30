@@ -1,0 +1,171 @@
+From fdaa1f3b670896283e06bd8ba469a33a9721cb16 Mon Sep 17 00:00:00 2001
+From: Zeknes <zeknes@163.com>
+Date: Wed, 30 Dec 2026 23:52:32 +0800
+Subject: [PATCH] controllers/backlight: skip EDID retries for disconnected
+ connectors
+
+Track connector connected status in ExternalBacklightInfo and reuse the
+resolved parent DRM connector path when reading EDID so disconnected
+connectors neither trigger duplicate sysfs walks nor arm the bounded
+EDID retry timer. Assert the timer remains inactive in
+backlightexternaltest.
+
+Signed-off-by: Zeknes <zeknes@163.com>
+---
+ autotests/backlightexternaltest.cpp         |  3 +-
+ daemon/controllers/backlightbrightness.cpp  |  2 +-
+ daemon/controllers/backlightsysfs_linux.cpp | 71 ++++++++++++---------
+ daemon/controllers/backlightsysfs_linux.h   |  1 +
+ 4 files changed, 46 insertions(+), 31 deletions(-)
+
+diff --git a/autotests/backlightexternaltest.cpp b/autotests/backlightexternaltest.cpp
+index 2ad5c04..acc6321 100644
+--- a/autotests/backlightexternaltest.cpp
++++ b/autotests/backlightexternaltest.cpp
+@@ -583,11 +583,12 @@ private Q_SLOTS:
+         // Resident helper must reject the unplugged device immediately
+         QVERIFY(helper.setbrightness({{u"device"_s, u"dcp-DP-3-bl"_s}, {u"brightness"_s, 300}}).failed());
+ 
+-        // Step 5: Disconnected connector status suppresses stale EDID
++        // Step 5: Disconnected connector status suppresses stale EDID without arming retries
+         sysfs.addConnectorBacklight(u"card1-DP-5"_s, u"dcp-DP-5-bl"_s, 500, 1000, edidA, u"disconnected"_s, u"disabled"_s);
+         QVERIFY(!BacklightSysfs::readExternalConnectorEdid(sysfs.root() + u"/class/backlight/dcp-DP-5-bl"_s).has_value());
+         detector.refreshExternalDisplays(true);
+         QCOMPARE(detector.displays().size(), 1);
++        QVERIFY(!detector.m_edidRetryTimer.isActive());
+     }
+ 
+     void testKWinAssignBrightnessDevicesContract()
+diff --git a/daemon/controllers/backlightbrightness.cpp b/daemon/controllers/backlightbrightness.cpp
+index be8be8c..036d161 100644
+--- a/daemon/controllers/backlightbrightness.cpp
++++ b/daemon/controllers/backlightbrightness.cpp
+@@ -227,7 +227,7 @@ bool BacklightDetector::updateExternalDisplays(std::vector<std::unique_ptr<Backl
+     bool anyMissingEdid = false;
+ 
+     for (const BacklightSysfs::ExternalBacklightInfo &info : detected) {
+-        if (info.maxBrightness <= 0 || info.brightness < 0) {
++        if (!info.connected || info.maxBrightness <= 0 || info.brightness < 0) {
+             continue;
+         }
+         if (!info.edid.has_value()) {
+diff --git a/daemon/controllers/backlightsysfs_linux.cpp b/daemon/controllers/backlightsysfs_linux.cpp
+index 882b6b4..4e34013 100644
+--- a/daemon/controllers/backlightsysfs_linux.cpp
++++ b/daemon/controllers/backlightsysfs_linux.cpp
+@@ -93,6 +93,43 @@ QString drmConnectorPathForBacklight(const QString &backlightPath, QString *conn
+     return parentPath;
+ }
+ 
++bool isConnectorDisconnected(const QString &parentPath)
++{
++    QFile statusFile(parentPath + u"/status"_s);
++    if (statusFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
++        return statusFile.readLine().trimmed() == "disconnected";
++    }
++    return false;
++}
++
++std::optional<QByteArray> readConnectorEdidFromPath(const QString &parentPath)
++{
++    if (isConnectorDisconnected(parentPath)) {
++        return std::nullopt;
++    }
++
++    QFile edidFile(parentPath + u"/edid"_s);
++    if (!edidFile.open(QIODevice::ReadOnly)) {
++        return std::nullopt;
++    }
++
++    const QByteArray raw = edidFile.read(MaxEdidReadBytes + 1);
++    if (raw.size() < MinEdidSize) {
++        return std::nullopt;
++    }
++
++    static constexpr std::array<unsigned char, 8> edidHeader = {0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00};
++    if (std::memcmp(raw.constData(), edidHeader.data(), edidHeader.size()) != 0) {
++        return std::nullopt;
++    }
++
++    // Keep full raw EDID when within safe Wayland string wire limits, otherwise use the base 128-byte block.
++    if (raw.size() > MaxWaylandEdidSize) {
++        return raw.left(MinEdidSize);
++    }
++    return raw;
++}
++
+ } // namespace
+ 
+ bool isValidDeviceName(const QString &name)
+@@ -159,33 +196,7 @@ std::optional<QByteArray> readExternalConnectorEdid(const QString &backlightPath
+         return std::nullopt;
+     }
+ 
+-    QFile statusFile(parentPath + u"/status"_s);
+-    if (statusFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+-        if (statusFile.readLine().trimmed() == "disconnected") {
+-            return std::nullopt;
+-        }
+-    }
+-
+-    QFile edidFile(parentPath + u"/edid"_s);
+-    if (!edidFile.open(QIODevice::ReadOnly)) {
+-        return std::nullopt;
+-    }
+-
+-    const QByteArray raw = edidFile.read(MaxEdidReadBytes + 1);
+-    if (raw.size() < MinEdidSize) {
+-        return std::nullopt;
+-    }
+-
+-    static constexpr std::array<unsigned char, 8> edidHeader = {0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00};
+-    if (std::memcmp(raw.constData(), edidHeader.data(), edidHeader.size()) != 0) {
+-        return std::nullopt;
+-    }
+-
+-    // Keep full raw EDID when within safe Wayland string wire limits, otherwise use the base 128-byte block.
+-    if (raw.size() > MaxWaylandEdidSize) {
+-        return raw.left(MinEdidSize);
+-    }
+-    return raw;
++    return readConnectorEdidFromPath(parentPath);
+ }
+ 
+ int readIntAttribute(const QString &devicePath, const QString &attribute)
+@@ -225,7 +236,8 @@ QList<ExternalBacklightInfo> enumerateExternalConnectorBacklights(const QString
+         }
+ 
+         QString connectorName;
+-        if (drmConnectorPathForBacklight(canonicalPath, &connectorName).isEmpty() || !isExternalDrmConnectorName(connectorName)) {
++        const QString parentPath = drmConnectorPathForBacklight(canonicalPath, &connectorName);
++        if (parentPath.isEmpty() || !isExternalDrmConnectorName(connectorName)) {
+             continue;
+         }
+ 
+@@ -233,9 +245,10 @@ QList<ExternalBacklightInfo> enumerateExternalConnectorBacklights(const QString
+         info.deviceName = entryName;
+         info.syspath = canonicalPath;
+         info.connectorName = connectorName;
++        info.connected = !isConnectorDisconnected(parentPath);
+         info.maxBrightness = readIntAttribute(canonicalPath, u"max_brightness"_s);
+         info.brightness = readIntAttribute(canonicalPath, u"brightness"_s);
+-        info.edid = readExternalConnectorEdid(canonicalPath);
++        info.edid = info.connected ? readConnectorEdidFromPath(parentPath) : std::nullopt;
+         result.append(std::move(info));
+     }
+ 
+diff --git a/daemon/controllers/backlightsysfs_linux.h b/daemon/controllers/backlightsysfs_linux.h
+index 831f937..79f56c1 100644
+--- a/daemon/controllers/backlightsysfs_linux.h
++++ b/daemon/controllers/backlightsysfs_linux.h
+@@ -20,6 +20,7 @@ struct ExternalBacklightInfo {
+     QString deviceName;
+     QString syspath;
+     QString connectorName;
++    bool connected = true;
+     int brightness = -1;
+     int maxBrightness = -1;
+     std::optional<QByteArray> edid;
+-- 
+2.98.0
+
