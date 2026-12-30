@@ -10,16 +10,20 @@ WORKFLOW = '.github/workflows/rpms.yml'
 WORKFLOW_ID = 388336729
 GCP_LABEL = 'aurora-gcp-arm64'
 NAMESPACE_LABEL = 'namespace-profile-linux-arm64-8x16'
-# The kernel and Mesa use the 32-vCPU size when Ubicloud is switched off. The 8-vCPU
-# label stays valid for those built before that.
+# The kernel, Mesa and Chromium use the 32-vCPU size when Ubicloud is switched off.
+# The 8-vCPU label stays valid for kernel/Mesa builds produced before that.
 NAMESPACE_KERNEL_LABEL = 'nscloud-ubuntu-24.04-arm64-32x64'
-NAMESPACE_LARGE_PACKAGES = frozenset({'kernel-aurora', 'mesa-aurora'})
+NAMESPACE_LARGE_PACKAGES = frozenset({'kernel-aurora', 'mesa-aurora', 'chromium'})
+# Recipes marked "# aurora-builder: heavy" that build on managed 30/32-vCPU
+# arm64 runners in rpm-heavy (Firefox stays hosted-only).
+MANAGED_HEAVY_PACKAGES = frozenset({'chromium'})
 # Recipes marked "# aurora-builder: x86_64" build in rpm-x86.
 NAMESPACE_X86_LABEL = 'namespace-profile-linux-amd64-build'
 X86_PACKAGES = frozenset({'mesa-aurora-fex-guest'})
 # Ubicloud registers one just-in-time runner per job in the repository's
 # Default group, named after its runner id and labelled with the requested size.
 UBICLOUD_LABELS = frozenset({'ubicloud-standard-16-arm', 'ubicloud-standard-30-arm'})
+UBICLOUD_LARGE_LABELS = frozenset({'ubicloud-standard-30-arm'})
 UBICLOUD_RUNNER = re.compile(r'gr[0-9a-z]{24}')
 
 
@@ -31,9 +35,10 @@ def attests(root, commit):
 def gcp_build_invocations(metadata, repository, package, fedora, *, jobs=None, api=None):
     """Return signed invocation URIs mapped to successful, eligible GitHub job IDs."""
     run = metadata.get('id')
-    # Every aarch64 recipe of a main build may use the pool, and the x86 recipes
-    # their own Namespace profile. Only a recipe's own job names qualify, never
-    # the heavy (hosted) jobs.
+    # Every aarch64 recipe of a main build may use the pool, the x86 recipes
+    # their own Namespace profile, and MANAGED_HEAVY_PACKAGES (Chromium) the
+    # 30/32-vCPU managed arm64 profiles in rpm-heavy. Only a recipe's own job
+    # names qualify; hosted-only heavy jobs (Firefox) never qualify.
     if (repository != 'aurora-silicon/fedora-aurora'
             or type(run) is not int or run <= 0
             or metadata.get('head_branch') != 'main'
@@ -57,6 +62,14 @@ def gcp_build_invocations(metadata, repository, package, fedora, *, jobs=None, a
                 and job.get('labels') == [NAMESPACE_X86_LABEL]
                 and (job.get('runner_name') or '').startswith('nsc-runner-'))
 
+    def managed_heavy_arm64(job):
+        return (job.get('runner_group_name') == 'Default' and job.get('runner_group_id') == 1
+                and len(job.get('labels') or ()) == 1
+                and ((job['labels'][0] == NAMESPACE_KERNEL_LABEL
+                      and (job.get('runner_name') or '').startswith('nsc-runner-'))
+                     or (job['labels'][0] in UBICLOUD_LARGE_LABELS
+                         and UBICLOUD_RUNNER.fullmatch(job.get('runner_name') or '') is not None)))
+
     def managed_arm64(job):
         # Keep the existing receipt schema for carried snapshots. A new
         # profile must match GitHub's exact assignment as well as the job.
@@ -73,6 +86,8 @@ def gcp_build_invocations(metadata, repository, package, fedora, *, jobs=None, a
     managed = managed_arm64
     if package in X86_PACKAGES:
         names, managed = {f'rpm-x86 ({fedora}, {package})'}, namespace_x86
+    elif package in MANAGED_HEAVY_PACKAGES:
+        names, managed = {f'rpm-heavy ({fedora}, {package})'}, managed_heavy_arm64
     return {
         f'https://github.com/{repository}/actions/runs/{run}/attempts/{job["run_attempt"]}': job['id']
         for job in jobs

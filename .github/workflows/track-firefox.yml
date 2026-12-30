@@ -33,6 +33,7 @@ on:
       - .github/workflows/track-firefox.yml
       - scripts/import-fedora-firefox.py
       - scripts/check-firefox-security.py
+      - scripts/browser_security_sla.py
 permissions: {}
 defaults:
   run:

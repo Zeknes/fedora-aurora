@@ -55,6 +55,12 @@ excludepkgs=
   bluez-libs-devel
   bluez-mesh
   bluez-obexd
+  chromedriver
+  chromium
+  chromium-common
+  chromium-headless
+  chromium-qt5-ui
+  chromium-qt6-ui
   ddcutil
   dvb-tools
   fastfetch
@@ -287,6 +293,12 @@ excludepkgs=
   bluez-libs-devel
   bluez-mesh
   bluez-obexd
+  chromedriver
+  chromium
+  chromium-common
+  chromium-headless
+  chromium-qt5-ui
+  chromium-qt6-ui
   ddcutil
   dvb-tools
   fastfetch

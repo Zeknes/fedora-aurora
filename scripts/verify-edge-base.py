@@ -433,6 +433,7 @@ def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fed
             if gcp:
                 evidence = receipt['gcp_provenance']
                 if ((expected_arch == 'x86_64') != (name in rpm_provenance.X86_PACKAGES)
+                        or (is_heavy and name not in rpm_provenance.MANAGED_HEAVY_PACKAGES)
                         or live_run.get('head_branch') != 'main'
                         or not isinstance(evidence, dict) or evidence.get('run_id') != run_id):
                     continue

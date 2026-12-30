@@ -1,0 +1,249 @@
+name: Track Fedora Chromium
+# Aurora's Chromium is Fedora's recipe with VA-API enabled on aarch64 for Apple
+# AVD (packages/chromium, scripts/import-fedora-chromium.py). The Aurora
+# repository has priority over Fedora's, so every Fedora Chromium update needs
+# a rebuild here. Each run:
+#   1. merges a proposal whose dispatched native build (rpms.yml, both Fedora
+#      releases) and source checks passed, then dispatches the main-branch
+#      managed-runner build (whose completion triggers publish.yml with
+#      refs/heads/main provenance);
+#   2. imports Fedora's f44/f45 heads and, when they changed, pushes a
+#      proposal branch auto/chromium-<version>-<f44>-<f45> and dispatches its
+#      build and checks.
+# A failed proposal build fails this workflow until a newer import replaces it.
+# Disable with the repository variable TRACK_CHROMIUM=false; keep proposals
+# unmerged with AUTO_MERGE_CHROMIUM=false.
+# The security-sla job holds Aurora to the rebuild deadlines in
+# docs/chromium/security-updates.md: one chromium-security issue per Fedora
+# Chromium security update Aurora's served channels are behind, labelled
+# overdue past its deadline (scripts/check-chromium-security.py). It fails the
+# workflow while an obligation is overdue. CHROMIUM_SECURITY_SLA=false stops
+# it changing issues; CHROMIUM_SLA_MENTION (e.g. @org/team) is mentioned when
+# it escalates.
+on:
+  schedule:
+    - cron: '47 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Report only; no push, dispatch or merge
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - .github/workflows/track-chromium.yml
+      - scripts/import-fedora-chromium.py
+      - scripts/check-chromium-security.py
+      - scripts/browser_security_sla.py
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('track-chromium-pr-{0}', github.event.pull_request.number) || 'track-chromium' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  track:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      LIVE: >-
+        ${{ github.ref == 'refs/heads/main' && vars.TRACK_CHROMIUM != 'false' &&
+            (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry-run == false)) }}
+      AUTO_MERGE: ${{ vars.AUTO_MERGE_CHROMIUM != 'false' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - name: Import Fedora's current Chromium
+        id: import
+        run: |
+          set -euo pipefail
+          python3 scripts/import-fedora-chromium.py | tee -a "$GITHUB_STEP_SUMMARY"
+          version=$(sed -n 's/^Version:[[:space:]]*//p' packages/chromium/chromium.spec)
+          f44=$(python3 -c 'import json; print(json.load(open("packages/chromium/distgit.json"))["commit"][:7])')
+          f45=$(python3 -c 'import json; print(json.load(open("packages/chromium/f45/distgit.json"))["commit"][:7])')
+          [[ -n $version && -n $f44 && -n $f45 ]] || { echo "::error::could not read version/distgit commits from imported chromium recipe"; exit 1; }
+          branch=auto/chromium-$version-$f44-$f45
+          import_dir="$RUNNER_TEMP/chromium-import"
+          rm -rf "$import_dir"
+          mkdir -p "$import_dir"
+          cp -a packages/chromium/. "$import_dir"
+          git add -A packages/chromium
+          tree=$(git write-tree --prefix=packages/chromium/)
+          git reset -q --hard
+          git clean -fdq packages/chromium
+          {
+            echo "version=$version"
+            echo "f44=$f44"
+            echo "f45=$f45"
+            echo "branch=$branch"
+            echo "tree=$tree"
+            echo "dir=$import_dir"
+          } >> "$GITHUB_OUTPUT"
+      - name: Merge a proposal that passed
+        id: merge
+        if: github.event_name != 'pull_request'
+        env:
+          IMPORT_BRANCH: ${{ steps.import.outputs.branch }}
+          IMPORT_TREE: ${{ steps.import.outputs.tree }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          say() { echo "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          act() { if [[ $LIVE == true ]]; then "$@"; else say "dry run: $*"; fi; }
+          # The native build tooling must match main, or publication will not take the build.
+          shared=$(python3 -c 'import importlib.util as u; s=u.spec_from_file_location("i","scripts/import-rpm-build.py"); m=u.module_from_spec(s); s.loader.exec_module(m); print(" ".join(m.SHARED))')
+          failed=0
+          git switch -q --detach
+          for ref in $(git for-each-ref --format='%(refname:strip=4)' 'refs/remotes/origin/auto/chromium-*'); do
+            branch=auto/$ref
+            [[ $ref == chromium-* ]] || continue
+            head=$(git rev-parse "origin/$branch")
+            if git merge-base --is-ancestor "$head" HEAD; then
+              act git push origin --delete "$branch"
+              continue
+            fi
+            tree=$(git rev-parse -q --verify "origin/$branch:packages/chromium" || true)
+            if [[ $branch != "$IMPORT_BRANCH" || $tree != "$IMPORT_TREE" ]]; then
+              say "$branch ${head:0:12}: stale (does not match current import $IMPORT_BRANCH); skipping merge"
+              continue
+            fi
+            stale=
+            for path in $shared; do
+              [[ $(git rev-parse "$head:$path") == $(git rev-parse "HEAD:$path") ]] || stale=$path
+            done
+            if [[ -n $stale ]]; then
+              say "$branch ${head:0:12}: $stale changed on main; skipping merge so proposal refreshes"
+              continue
+            fi
+            if [[ $(git rev-parse -q --verify HEAD:packages/chromium || true) == "$IMPORT_TREE" ]]; then
+              say "$branch ${head:0:12}: main already matches current import; skipping merge"
+              continue
+            fi
+            rpm=$(gh api "repos/$REPOSITORY/actions/workflows/rpms.yml/runs?head_sha=$head&event=workflow_dispatch&per_page=20" \
+              --jq '[.workflow_runs[] | select(.head_branch == "'"$branch"'")] | sort_by(.created_at) | last | (.status + ":" + (.conclusion // "") + ":" + (.id|tostring))')
+            checks=$(gh api "repos/$REPOSITORY/actions/workflows/checks.yml/runs?head_sha=$head&per_page=20" \
+              --jq '[.workflow_runs[]] | sort_by(.created_at) | last | (.status + ":" + (.conclusion // ""))')
+            say "$branch ${head:0:12}: rpms ${rpm:-none}, checks ${checks:-none}"
+            if [[ -z $rpm || $rpm == ':'* ]]; then
+              act gh workflow run rpms.yml --repo "$REPOSITORY" --ref "$branch" -f packages=chromium -f releases='44 45'
+              [[ -n $checks && $checks != ':'* ]] || act gh workflow run checks.yml --repo "$REPOSITORY" --ref "$branch"
+              continue
+            fi
+            if [[ $rpm == completed:* && $rpm != completed:success:* ]] || [[ $checks == completed:* && $checks != completed:success ]]; then
+              echo "::error::$branch: the Chromium proposal failed (rpms $rpm, checks $checks)"
+              failed=1
+              continue
+            fi
+            [[ $rpm == completed:success:* && $checks == completed:success ]] || continue
+            artifacts=$(gh api "repos/$REPOSITORY/actions/runs/${rpm##*:}/artifacts" --jq '[.artifacts[] | select(.expired | not) | .name] | join(" ")')
+            for want in rpm-chromium rpm-f45-chromium; do
+              [[ " $artifacts " == *" $want "* ]] || { echo "::error::$branch: run ${rpm##*:} has no $want"; failed=1; continue 2; }
+            done
+            if [[ $AUTO_MERGE != true ]]; then
+              say "$branch passed; automatic merging is off (AUTO_MERGE_CHROMIUM)"
+              continue
+            fi
+            git merge -q --no-ff "$head" -m "Merge Fedora Chromium rebuild $ref"
+            act git push origin HEAD:main
+            act git push origin --delete "$branch"
+            act gh workflow run rpms.yml --repo "$REPOSITORY" --ref main -f packages=chromium -f releases='44 45'
+            say "$branch merged into main"
+          done
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+      - name: Propose Fedora's current Chromium
+        env:
+          IMPORT_VERSION: ${{ steps.import.outputs.version }}
+          IMPORT_F44: ${{ steps.import.outputs.f44 }}
+          IMPORT_F45: ${{ steps.import.outputs.f45 }}
+          IMPORT_BRANCH: ${{ steps.import.outputs.branch }}
+          IMPORT_TREE: ${{ steps.import.outputs.tree }}
+          IMPORT_DIR: ${{ steps.import.outputs.dir }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          say() { echo "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          act() { if [[ $LIVE == true ]]; then "$@"; else say "dry run: $*"; fi; }
+          if [[ $(git rev-parse -q --verify HEAD:packages/chromium || true) == "$IMPORT_TREE" ]]; then
+            say 'packages/chromium matches Fedora'
+            exit 0
+          fi
+          version=$IMPORT_VERSION
+          f44=$IMPORT_F44
+          f45=$IMPORT_F45
+          branch=$IMPORT_BRANCH
+          shared=$(python3 -c 'import importlib.util as u; s=u.spec_from_file_location("i","scripts/import-rpm-build.py"); m=u.module_from_spec(s); s.loader.exec_module(m); print(" ".join(m.SHARED))')
+          if git rev-parse -q --verify "origin/$branch" >/dev/null; then
+            head=$(git rev-parse "origin/$branch")
+            stale=
+            for path in $shared; do
+              [[ $(git rev-parse "$head:$path") == $(git rev-parse "HEAD:$path") ]] || stale=$path
+            done
+            if [[ -z $stale && $(git rev-parse -q --verify "origin/$branch:packages/chromium" || true) == "$IMPORT_TREE" ]]; then
+              say "$branch is already proposed"
+              exit 0
+            fi
+            # Same Fedora dist-git commits, but the importer or shared build
+            # tooling changed on main: merge main cleanly with -X theirs and
+            # overlay the fresh import without merge conflicts.
+            main=$(git rev-parse HEAD)
+            git switch -q --detach "origin/$branch"
+            git merge -q --no-edit -X theirs "$main" -m "Merge main into $branch"
+            git rm -rq packages/chromium
+            mkdir -p packages/chromium
+            cp -a "$IMPORT_DIR"/. packages/chromium
+            git add -A packages/chromium
+            git diff --cached --quiet || git commit -q -m "chromium: refresh the Fedora Chromium $version import" \
+              -m "Fedora dist-git f44 $f44, f45 $f45, imported again by the current scripts/import-fedora-chromium.py."
+            act git push origin "HEAD:refs/heads/$branch"
+            act gh workflow run rpms.yml --repo "$REPOSITORY" --ref "$branch" -f packages=chromium -f releases='44 45'
+            act gh workflow run checks.yml --repo "$REPOSITORY" --ref "$branch"
+            say "refreshed $branch"
+            exit 0
+          fi
+          git switch -q -c "$branch" "$(git rev-parse HEAD)"
+          git rm -rq --ignore-unmatch packages/chromium
+          mkdir -p packages/chromium
+          cp -a "$IMPORT_DIR"/. packages/chromium
+          git add -A packages/chromium
+          git commit -q -m "chromium: rebuild Fedora's Chromium $version" \
+            -m "Fedora dist-git f44 $f44, f45 $f45, with VA-API enabled on aarch64."
+          act git push origin "HEAD:refs/heads/$branch"
+          act gh workflow run rpms.yml --repo "$REPOSITORY" --ref "$branch" -f packages=chromium -f releases='44 45'
+          act gh workflow run checks.yml --repo "$REPOSITORY" --ref "$branch"
+          # Older proposals are superseded by this one.
+          for old in $(git for-each-ref --format='%(refname:strip=4)' 'refs/remotes/origin/auto/chromium-*'); do
+            [[ auto/$old == "$branch" ]] || act git push origin --delete "auto/$old"
+          done
+          say "proposed $branch"
+      - if: steps.merge.outputs.failed == '1' && github.event_name != 'pull_request'
+        run: exit 1
+  security-sla:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      CHROMIUM_SLA_MENTION: ${{ vars.CHROMIUM_SLA_MENTION }}
+      LIVE: >-
+        ${{ github.ref == 'refs/heads/main' && vars.CHROMIUM_SECURITY_SLA != 'false' &&
+            (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry-run == false)) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check Aurora's Chromium against Fedora's security updates
+        run: |
+          set -euo pipefail
+          live=()
+          [[ $LIVE == true ]] && live=(--live)
+          python3 scripts/check-chromium-security.py --repository "$REPOSITORY" "${live[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
