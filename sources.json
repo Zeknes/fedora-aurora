@@ -1120,11 +1120,11 @@
   },
   "aurora-stub-tools": {
     "repository": "https://github.com/aurora-silicon/apfs",
-    "commit": "16766a1fcda88c2c4d97c142f5379a317069de98",
+    "commit": "0c54a0029dfea6f928b4836d7997c6754d74754a",
     "version": "0.1.0",
-    "source_url": "https://codeload.github.com/aurora-silicon/apfs/tar.gz/16766a1fcda88c2c4d97c142f5379a317069de98",
-    "archive_root": "apfs-16766a1fcda88c2c4d97c142f5379a317069de98",
-    "sha256": "83a343b697877991762423410709d659ebbe42429315fd42cb7466f12dc85630",
+    "source_url": "https://codeload.github.com/aurora-silicon/apfs/tar.gz/0c54a0029dfea6f928b4836d7997c6754d74754a",
+    "archive_root": "apfs-0c54a0029dfea6f928b4836d7997c6754d74754a",
+    "sha256": "a7c788cdb0c9e32b97f8e56a5ab6693d40d0c876fa2e1b61ddb6130d56b6a215",
     "extra_sources": {
       "aurora-installer": {
         "repository": "https://github.com/aurora-silicon/aurora-installer",
