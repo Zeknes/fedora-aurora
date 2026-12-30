@@ -1,38 +1,38 @@
-%global commit 7b8c1ab2b3f2a337eab2bf89577add12a42b8c2d
+%global commit 379f1c9d986d6a56db725398a626713f73328409
 Name: aurora-diag
 Version: 0.6.0
-Release: 6%{?dist}
-Summary: Bring-up diagnostics for Apple silicon Macs (development only)
+Release: 7%{?dist}
+Summary: Hardware diagnostics and support reports for Apple silicon Macs
 License: MIT
 URL: https://github.com/aurora-silicon/aurora-diag
 Source0: aurora-diag-%{commit}.tar.gz
 BuildArch: noarch
 BuildRequires: make python3
 Requires: python3
-Recommends: python3-textual
-Recommends: alsa-utils
-Recommends: vulkan-tools
-Recommends: wayland-utils
-Recommends: mesa-demos
-Recommends: iw
-Recommends: smartmontools
-Recommends: bluez
-Recommends: glib2
-Recommends: python3-gobject
-Recommends: gtk4
-Recommends: gstreamer1-plugins-base
-Recommends: gstreamer1-plugins-good
-Recommends: gstreamer1-plugin-gtk4
-Recommends: pipewire-gstreamer
+Suggests: python3-textual
+Suggests: alsa-utils
+Suggests: vulkan-tools
+Suggests: wayland-utils
+Suggests: mesa-demos
+Suggests: iw
+Suggests: smartmontools
+Suggests: bluez
+Suggests: glib2
+Suggests: python3-gobject
+Suggests: gtk4
+Suggests: gstreamer1-plugins-base
+Suggests: gstreamer1-plugins-good
+Suggests: gstreamer1-plugin-gtk4
+Suggests: pipewire-gstreamer
 
 %description
 Shows every sensor, clock, hardware block, service and GPU API (Vulkan,
 OpenGL, GLES) on Apple silicon Macs, says what works and what does not,
 changes what may be changed with a journal and automatic restore, and
 gives a fast pass/warn/fail check plus snapshots and diffs to confirm a
-new kernel did not regress. aurora-panic-log shows the last panic iBoot
-kept for the next OS. Development and bring-up tool: not installed by
-default.
+new kernel did not regress. aurora-help writes a redacted support report
+to attach to a question or bug report, and aurora-panic-log shows the
+last panic iBoot kept for the next OS.
 
 %prep
 %autosetup -n aurora-diag-%{commit}
@@ -49,11 +49,19 @@ make install DESTDIR=%{buildroot} PREFIX=%{_prefix}
 %license LICENSE
 %doc %{_docdir}/aurora-diag
 %{_bindir}/aurora-diag
+%{_bindir}/aurora-help
 %{_bindir}/aurora-panic-log
 %{_datadir}/aurora-diag
 %{_datadir}/applications/org.aurorasilicon.Diag.desktop
 
 %changelog
+* Wed Dec 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.6.0-7
+- Refresh to aurora-diag 379f1c9d986d: add aurora-help one-command redacted
+  support report (aurora-diag#124) plus firewall log filtering and fan/thermal
+  fixes.
+- Switch optional GUI/dashboard helpers from Recommends to Suggests so default
+  installation via aurora-platform-core stays lightweight.
+
 * Mon Dec 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.6.0-6
 - Report HDR capabilities and check directly enabled display managers.
 - Recommend wayland-utils for the optional compositor probe.

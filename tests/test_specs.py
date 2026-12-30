@@ -2312,7 +2312,7 @@ class SpecTests(unittest.TestCase):
         self.assertNotIn('libaurora-camera-framing.so', main_files)
         self.assertIn('%{_libdir}/aurora-camera-denoise/libaurora-camera-framing.so', framing_files)
         self.assertIn('%{_datadir}/aurora-camera-denoise/framing/', framing_files)
-    def test_diagnostics_are_opt_in_and_follow_their_pin(self):
+    def test_diagnostics_are_installed_by_default_and_follow_their_pin(self):
         text = (ROOT / 'packages/aurora-diag/aurora-diag.spec').read_text()
         pin = json.loads((ROOT / 'sources.json').read_text())['aurora-diag']
         self.assertIn('%global commit ' + pin['commit'] + '\n', text)
@@ -2320,15 +2320,15 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(pin['archive_root'], 'aurora-diag-' + pin['commit'])
         self.assertIn('make check', text.split('%check', 1)[1].split('%install', 1)[0])
         files = text.split('%files', 1)[1]
-        for path in ('%{_bindir}/aurora-diag', '%{_bindir}/aurora-panic-log', '%{_datadir}/aurora-diag'):
+        for path in ('%{_bindir}/aurora-diag', '%{_bindir}/aurora-help', '%{_bindir}/aurora-panic-log', '%{_datadir}/aurora-diag'):
             self.assertIn(path, files)
         self.assertRegex(text, r'(?m)^Requires: python3$')
-        self.assertRegex(text, r'(?m)^Recommends: wayland-utils$')
+        self.assertRegex(text, r'(?m)^Suggests: wayland-utils$')
         self.assertNotRegex(text, r'(?m)^Requires:.*\bwayland-utils\b')
-        for spec in (ROOT / 'packages').glob('*/*.spec'):
-            if spec.parent.name != 'aurora-diag':
-                self.assertNotRegex(spec.read_text(), r'(?m)^(Requires|Recommends|Supplements)(\(\w+\))?:.*\baurora-diag\b', spec.name)
-        self.assertNotIn('"aurora-diag"', (ROOT / 'images/configure.py').read_text())
+        self.assertNotRegex(text, r'(?m)^Recommends:')
+        platform = (ROOT / 'packages/aurora-platform/aurora-platform.spec').read_text()
+        core = platform.split('%package core', 1)[1].split('%description core', 1)[0]
+        self.assertRegex(core, r'(?m)^Requires: aurora-diag$')
     def test_firstboot_holds_kmsconvt_on_minimal_images(self):
         d = ROOT / 'packages/aurora-firstboot'
         spec = (d / 'aurora-firstboot.spec').read_text()

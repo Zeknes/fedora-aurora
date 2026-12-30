@@ -11,16 +11,18 @@ UUIDs, and writes its files mode 0600. `aurora-panic-log`
 prints the last panic iBoot kept for the next OS and any kdump crash
 dumps. Source: https://github.com/aurora-silicon/aurora-diag (MIT).
 
-The package is opt-in. No image, meta package or other package installs
-it. Install it with `sudo dnf install aurora-diag`. It needs only
-python3. The dashboard uses python3-textual and some sections read
-vulkaninfo, eglinfo/glxinfo, amixer, iw, smartctl, bluetoothctl and gdbus
-when they are present. The HDR report uses `wayland-info` from
-`wayland-utils` to check compositor support. These are weak dependencies.
+The package is installed by default through `aurora-platform-core`, so
+every Aurora image and upgraded system has `aurora-help` (one command to
+write a redacted support report to attach to a question or bug report)
+and `aurora-diag`. It requires only `python3`. The dashboard uses
+`python3-textual` and some sections read `vulkaninfo`, `eglinfo`/`glxinfo`,
+`amixer`, `iw`, `smartctl`, `bluetoothctl`, `wayland-info` (`wayland-utils`)
+and `gdbus` when present; these are declared as `Suggests:` so minimal and
+KDE installs stay lightweight.
 
-ALARM (`pacman -S aurora-diag`) and NixOS (`aurora.diag.enable = true`
-or `pkgs.aurora-diag`) also package the tool. Each distribution tracks
-its own source revision.
+ALARM (`aurora-system-fixes`), Debian/Ubuntu (`aurora-system-fixes`) and
+NixOS (`aurora.diag.enable`, default `true`) also install the tool by
+default. Each distribution tracks its own source revision.
 
 ## Updating the pin
 

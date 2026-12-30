@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 102%{?dist}
+Release: 103%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -161,6 +161,8 @@ Requires: aurora-power-budget
 Requires: aurora-cec
 # Settings of this Mac from a terminal, such as "aurora-control notch off".
 Requires: aurora-control
+# Redacted support reports ("aurora-help") and hardware diagnostics ("aurora-diag").
+Requires: aurora-diag
 # Wake for network access (magic packet) follows the power adapter.
 Requires: ethtool iw
 Requires: python3
@@ -536,6 +538,10 @@ fi
 %{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
 
 %changelog
+* Wed Dec 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-103
+- aurora-platform-core: require aurora-diag so aurora-help and aurora-diag are
+  installed by default on new images and upgrades.
+
 * Mon Dec 28 2026 DjDeveloperr <hey@djdev.me> - 44-102
 - aurora-platform-core: drop MALLOC_TRIM_THRESHOLD_=65536 and
   glibc.malloc.trim_threshold=65536 from 50-aurora-mem-8gb so glibc keeps
