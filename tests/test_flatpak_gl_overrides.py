@@ -257,6 +257,18 @@ class OverrideCleanupTests(unittest.TestCase):
                 (self.state / 'remotes').write_text('aurora-gl\n')
                 self.assert_retry()
 
+    def test_cleans_fedora_fallback_values_and_preserves_admin_settings(self):
+        egl = OWNED[1] + ':/usr/lib64/GL/glvnd/egl_vendor.d/50_mesa.json'
+        dri = f'LIBGL_DRIVERS_PATH={GL}/aurora/lib/dri:{GL}/lib/dri:{X86_GL}/lib/dri:/usr/lib64/GL/lib/dri'
+        for suffix in (FEDORA_ARM, FEDORA):
+            for value in CURRENT:
+                with self.subTest(value=value + suffix):
+                    self.overrides.write_text(
+                        '[Environment]\n' + '\n'.join((value + suffix, egl, dri)) + '\n' + ADMIN)
+                    (self.state / 'installed').write_text('org.freedesktop.Platform.GL.aurora/aarch64/25.08\n')
+                    (self.state / 'remotes').write_text('aurora-gl\n')
+                    self.assert_retry()
+
     def enable(self, icd, previous=OWNED):
         self.overrides.write_text('[Environment]\n' + '\n'.join(previous) + '\n')
         import json

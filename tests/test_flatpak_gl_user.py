@@ -64,6 +64,35 @@ class UserDefaults(unittest.TestCase):
         self.assertFalse(self.user.exists())
         self.assertFalse(self.state.exists())
 
+    def test_upgrade_preserves_custom_user_env_keys(self):
+        custom = (
+            '[Environment]\n'
+            'GTK_IM_MODULE=ibus\n'
+            'INPUT_METHOD=ibus\n'
+            'QT_IM_MODULE=ibus\n'
+            'XMODIFIERS=@im=ibus\n'
+        )
+        self.user.write_text(custom)
+        self.start()
+        old = gl.environment(self.user.read_text())
+        defaults = self.system.read_text()
+        for key, suffix in {
+            '__EGL_VENDOR_LIBRARY_FILENAMES': ':/usr/lib64/GL/glvnd/egl_vendor.d/50_mesa.json',
+            'VK_DRIVER_FILES': (':/usr/lib64/GL/vulkan/icd.d/lvp_icd.aarch64.json'
+                                ':/usr/lib64/GL/vulkan/icd.d/lvp_icd.x86_64.json'),
+            'LIBGL_DRIVERS_PATH': ':/usr/lib64/GL/lib/dri',
+        }.items():
+            defaults = defaults.replace(old[key], old[key] + suffix)
+        self.system.write_text(defaults)
+        self.start()
+        self.assertEqual(gl.environment(self.user.read_text()), gl.environment(defaults))
+        for line in ('GTK_IM_MODULE=ibus', 'INPUT_METHOD=ibus', 'QT_IM_MODULE=ibus', 'XMODIFIERS=@im=ibus'):
+            self.assertIn(line, self.user.read_text().splitlines())
+        gl.sync(self.user, self.state, None)
+        self.assertTrue(self.user.read_text().startswith(custom))
+        self.assertEqual(gl.environment(self.user.read_text()), {})
+        self.assertFalse(self.state.exists())
+
     def test_fedora_paths_are_specific_to_each_setting(self):
         self.system.write_text(
             f'[Environment]\nLD_LIBRARY_PATH={gl.PRIORITY}\n'
