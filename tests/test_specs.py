@@ -2121,7 +2121,7 @@ class SpecTests(unittest.TestCase):
         # never leave Steam without Proton, Vulkan, or FEX Steam thunks.
         for requirement in (
             'aurora-userpages', 'aurora-proton', 'fex-emu', 'fex-emu-thunks', 'fex-emu-steam',
-            'mesa-vulkan-drivers', 'gtk2', 'ibus-libs', 'libappindicator', 'lsof',
+            'fex-emu-rootfs-fedora', 'mesa-vulkan-drivers', 'gtk2', 'ibus-libs', 'libappindicator', 'lsof',
         ):
             self.assertRegex(spec, rf'(?m)^Requires: {requirement}$')
         self.assertIn('%{_datadir}/metainfo/org.aurorasilicon.steam.metainfo.xml\n', files)

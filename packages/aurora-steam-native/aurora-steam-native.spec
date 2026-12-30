@@ -48,11 +48,12 @@ Requires: lsof
 # flock(1) holds the Aurora Proton use lease for a Steam or Play session.
 Requires: util-linux-core
 # x86 Linux titles run through FEX; their GPU driver is the guest Mesa, and
-# fex-emu-steam + fex-emu-thunks expose the Aurora FEX Steam compatibility tool
-# and Vulkan thunks.
+# fex-emu-steam + fex-emu-thunks + fex-emu-rootfs-fedora supply the Aurora FEX
+# Steam compatibility tool, Vulkan thunks, and x86-64 guest root filesystem.
 Requires: fex-emu
 Requires: fex-emu-thunks
 Requires: fex-emu-steam
+Requires: fex-emu-rootfs-fedora
 # DNF skips previously unmet recommendations on upgrade. Steam needs the
 # guest driver for native x86 games when the host uses Aurora Mesa.
 Requires: (mesa-aurora-fex-guest if mesa-aurora-dri-drivers)
@@ -186,8 +187,9 @@ fi
 %changelog
 * Wed Dec 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 0-26.git4d4e948f
 - Require aurora-proton, mesa-vulkan-drivers, fex-emu-thunks, fex-emu-steam,
-  and aurora-gamemode so a fresh steam install or upgrade pulls the complete
-  gaming stack even when weak dependencies are skipped.
+  fex-emu-rootfs-fedora, and aurora-gamemode so a fresh steam install or
+  upgrade pulls the complete gaming stack even when weak dependencies are
+  skipped.
 - Ship AppStream metainfo (org.aurorasilicon.steam.metainfo.xml) for steam.
 
 * Wed Dec 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 0-25.git4d4e948f
