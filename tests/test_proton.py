@@ -699,6 +699,7 @@ class ProtonSources(unittest.TestCase):
             'wine-arm64-el0-qpc.patch',
             'ge-proton11-9/wine-arm64-futex-queue-fast-wake.patch',
             'wine-ntdll-unwind-seqlock-cache.patch',
+            'wine-arm64ec-ec-bitmap-bounds.patch',
         ])
         self.assertEqual(macros['dxvk_commit'], pin['extra_sources']['dxvk']['commit'])
         self.assertEqual(macros['dxvk_patches'].split(), ['event-query-routing', 'storage-oom'])
