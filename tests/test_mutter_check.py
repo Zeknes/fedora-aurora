@@ -1,13 +1,15 @@
 """Run Fedora 45 Mutter's %check selection with a synthetic Meson inventory."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = (ROOT / 'packages/mutter/f45/mutter.spec').read_text()
+MUTTER_F45 = ROOT / 'packages/mutter/f45'
+SPEC = (MUTTER_F45 / 'mutter.spec').read_text()
 CHECK = SPEC.split('\n%check\n', 1)[1].split('\n%files', 1)[0]
 EXCLUDED = ['input-capture', 'wayland-keyboard', 'sloppy-focus-auto-raise',
             'closed-transient-no-input-parents-queued-default-focus-destroyed',
@@ -74,6 +76,33 @@ xvfb-run() {
         self.assertEqual((root / 'executed').read_text(), 'one-test\n')
         log, = root.glob('test-logs.*/testlog.txt')
         self.assertEqual(log.read_text(), 'fixture')
+
+    def test_f45_keeps_upstream_check_alive_timeout_default(self):
+        # fedora-aurora#430: F45 mutter must keep upstream's 5000 ms
+        # check-alive-timeout default (matching F44, ALARM, and NixOS) rather
+        # than carrying a global 20 s override that hides hung windows.
+        patches = re.findall(r'^Patch\d+:\s+(\S+)', SPEC, re.M)
+        self.assertIn('0047-wayland-activation-Add-honor-activation-focus-to-foc.patch', patches)
+        self.assertNotIn('0048-prefs-Default-check-alive-timeout-to-20-seconds.patch', patches)
+        self.assertFalse((MUTTER_F45 / '0048-prefs-Default-check-alive-timeout-to-20-seconds.patch').exists())
+        for name in patches:
+            patch_path = MUTTER_F45 / name
+            if not patch_path.is_file():
+                patch_path = MUTTER_F45.parent / name
+            self.assertTrue(patch_path.is_file(), f'missing patch {name}')
+            text = patch_path.read_text()
+            self.assertNotRegex(
+                text,
+                r'(?m)^[+-].*\bcheck_alive_timeout\s*=',
+                f'{name} must not override check_alive_timeout',
+            )
+            for hunk in re.split(r'(?m)^diff --git ', text):
+                if hunk.startswith('a/data/org.gnome.mutter.gschema.xml'):
+                    self.assertNotRegex(
+                        hunk,
+                        r'(?ms)name="check-alive-timeout"(?:(?!</key>).)*?\n[+-]\s*<default>',
+                        f'{name} must not override check-alive-timeout schema default',
+                    )
 
 
 if __name__ == '__main__':
