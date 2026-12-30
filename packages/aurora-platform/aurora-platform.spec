@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 102%{?dist}
+Release: 103%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -536,6 +536,11 @@ fi
 %{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
 
 %changelog
+* Wed Dec 30 2026 Zeknes <zeknes@163.com> - 44-103
+- aurora-platform-core: allow a PCIe eGPU DRM driver bound to a DRM card
+  (amdgpu, radeon, nouveau, xe) into a host-only initramfs while keeping
+  generic, undocked, alternate-root, and kdump initrds compact (#977).
+
 * Mon Dec 28 2026 DjDeveloperr <hey@djdev.me> - 44-102
 - aurora-platform-core: drop MALLOC_TRIM_THRESHOLD_=65536 and
   glibc.malloc.trim_threshold=65536 from 50-aurora-mem-8gb so glibc keeps
