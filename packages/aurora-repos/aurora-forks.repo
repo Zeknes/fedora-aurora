@@ -55,6 +55,7 @@ excludepkgs=
   bluez-libs-devel
   bluez-mesh
   bluez-obexd
+  btop
   ddcutil
   dvb-tools
   fastfetch
@@ -287,6 +288,7 @@ excludepkgs=
   bluez-libs-devel
   bluez-mesh
   bluez-obexd
+  btop
   ddcutil
   dvb-tools
   fastfetch
