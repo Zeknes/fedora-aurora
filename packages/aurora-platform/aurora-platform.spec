@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 102%{?dist}
+Release: 103%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -96,6 +96,7 @@ Source172: aurora-mem-8gb.service
 Source173: aurora-mem-8gb.conf
 Source174: 50-aurora-mem-8gb
 Source175: aurora-indexer-8gb.conf
+Source176: 50-aurora-user-slice-oomd.conf
 
 %description
 Aurora Apple Silicon hardware stack.
@@ -329,6 +330,7 @@ install -Dm644 %{SOURCE161} %{buildroot}%{_prefix}/lib/systemd/system.conf.d/90-
 install -Dm644 %{SOURCE163} %{buildroot}%{_prefix}/lib/systemd/system.conf.d/90-aurora-shutdown-timeouts.conf
 install -Dm644 %{SOURCE164} %{buildroot}%{_prefix}/lib/systemd/user.conf.d/90-aurora-shutdown-timeouts.conf
 install -Dm644 %{SOURCE137} %{buildroot}%{_prefix}/lib/systemd/user/app.slice.d/50-aurora-oomd.conf
+install -Dm644 %{SOURCE176} %{buildroot}%{_prefix}/lib/systemd/user/user.slice.d/50-aurora-oomd.conf
 install -Dm644 %{SOURCE138} %{buildroot}%{_unitdir}/user.slice.d/50-aurora-session-protect.conf
 install -Dm644 %{SOURCE138} %{buildroot}%{_unitdir}/user-.slice.d/50-aurora-session-protect.conf
 install -Dm644 %{SOURCE139} %{buildroot}%{_unitdir}/user@.service.d/50-aurora-session-protect.conf
@@ -459,6 +461,8 @@ fi
 %{_prefix}/lib/systemd/system.conf.d/90-aurora-shutdown-timeouts.conf
 %{_prefix}/lib/systemd/user.conf.d/90-aurora-shutdown-timeouts.conf
 %{_prefix}/lib/systemd/user/app.slice.d/50-aurora-oomd.conf
+%dir %{_prefix}/lib/systemd/user/user.slice.d
+%{_prefix}/lib/systemd/user/user.slice.d/50-aurora-oomd.conf
 %{_unitdir}/user.slice.d/50-aurora-session-protect.conf
 %{_unitdir}/user-.slice.d/50-aurora-session-protect.conf
 %{_unitdir}/user@.service.d/50-aurora-session-protect.conf
@@ -536,6 +540,13 @@ fi
 %{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
 
 %changelog
+* Thu Dec 31 2026 Zeknes <zeknes@163.com> - 44-103
+- aurora-platform-core: enable ManagedOOMSwap=kill,
+  ManagedOOMMemoryPressure=kill, and ManagedOOMMemoryPressureLimit=50% on the
+  user manager's user.slice so memory-heavy rootless containers are
+  systemd-oomd candidates before swap saturation or thrashing stalls the
+  desktop.
+
 * Mon Dec 28 2026 DjDeveloperr <hey@djdev.me> - 44-102
 - aurora-platform-core: drop MALLOC_TRIM_THRESHOLD_=65536 and
   glibc.malloc.trim_threshold=65536 from 50-aurora-mem-8gb so glibc keeps
