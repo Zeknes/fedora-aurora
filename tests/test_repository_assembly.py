@@ -452,6 +452,53 @@ class RequiredFirefoxTests(unittest.TestCase):
         self.assertEqual(self.assemble(expected=(self.MESA,)), ['mesa.rpm'])
 
 
+class RequiredChromiumTests(unittest.TestCase):
+    """A snapshot carries Aurora's chromium and chromium-common together, or fails."""
+    SOURCE = 'chromium-159.0.8154.112-1.fc44.aurora1.src.rpm'
+    MESA = 'mesa-aurora-26.3-1.src.rpm'
+
+    setUp = RepositoryTests.setUp
+
+    def rpm(self, directory, filename, name, source, arch='aarch64'):
+        (directory / filename).write_text(filename)
+        self.rows[filename] = (name, arch, source)
+
+    def assemble(self, expected=(SOURCE, MESA), base=None):
+        self.rpm(self.candidates, 'mesa.rpm', 'mesa-aurora', self.MESA)
+        return assembly.assemble(base, self.candidates, self.root / 'result', set(expected))
+
+    def assert_refused(self, pattern, **kwargs):
+        with self.assertRaisesRegex(ValueError, pattern) as caught:
+            self.assemble(**kwargs)
+        self.assertFalse((self.root / 'result').exists())
+        return caught.exception
+
+    def test_an_aurora_pair_is_published(self):
+        self.rpm(self.candidates, 'chromium.rpm', 'chromium', self.SOURCE)
+        self.rpm(self.candidates, 'common.rpm', 'chromium-common', self.SOURCE)
+        self.assertEqual(self.assemble(), ['chromium.rpm', 'common.rpm', 'mesa.rpm'])
+
+    def test_omitting_either_package_fails(self):
+        for present, absent in (('chromium', 'chromium-common'), ('chromium-common', 'chromium')):
+            with self.subTest(absent=absent):
+                for path in self.candidates.glob('*.rpm'):
+                    path.unlink()
+                self.rpm(self.candidates, 'present.rpm', present, self.SOURCE)
+                error = self.assert_refused(f'Snapshot lacks {absent}.aarch64 from {self.SOURCE}')
+                self.assertEqual(error.recipe, 'chromium')
+
+    def test_a_stock_build_cannot_stand_in(self):
+        stock = 'chromium-159.0.8154.112-1.fc44.src.rpm'
+        self.rpm(self.candidates, 'chromium.rpm', 'chromium', stock)
+        self.rpm(self.candidates, 'common.rpm', 'chromium-common', stock)
+        self.assert_refused(f'chromium: {stock} is not an Aurora build', expected=(stock, self.MESA))
+
+    def test_mismatched_versions_fail(self):
+        self.rpm(self.base, 'common-old.rpm', 'chromium-common', 'chromium-159.0.8154.107-1.fc44.aurora1.src.rpm')
+        self.rpm(self.candidates, 'chromium.rpm', 'chromium', self.SOURCE)
+        self.assert_refused('Snapshot lacks chromium-common.aarch64', base=self.base)
+
+
 class BaseSnapshotNameTests(unittest.TestCase):
     """testing-20261030.5's manifest lists aura-1.0.0~b1-..., but GitHub
     stored and downloads that asset as aura-1.0.0.b1-...."""

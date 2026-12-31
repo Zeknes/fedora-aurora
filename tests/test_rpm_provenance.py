@@ -48,9 +48,13 @@ class TestRpmProvenance(unittest.TestCase):
         self.assertTrue(provenance.gcp_build_invocations(
             META, REPO, 'mesa-aurora', 45, jobs=[big | {'name': 'rpm (45, mesa-aurora)'}]))
         workflow = (Path(__file__).resolve().parents[1] / provenance.WORKFLOW).read_text()
-        # The kernel is no longer compiled here, so only Mesa builds on it; the kernels published from it still verify.
-        self.assertEqual(workflow.count(big['labels'][0]), 1)
+        # Mesa (rpm) and Chromium (rpm-heavy) use the 32-vCPU Namespace profile; the kernels published from it still verify.
+        self.assertEqual(workflow.count(big['labels'][0]), 2)
         self.assertIn(f"((matrix.package == 'mesa-aurora' || matrix.package == 'kernel-aurora' && matrix.release == '44') && '{big['labels'][0]}' || ", workflow)
+        heavy_section = workflow.split('\n  rpm-heavy:\n', 1)[1].split('\n    steps:', 1)[0]
+        self.assertIn("matrix.package == 'chromium'", heavy_section)
+        self.assertIn("'ubicloud-standard-30-arm'", heavy_section)
+        self.assertIn(f"'{big['labels'][0]}'", heavy_section)
         ubicloud = JOB | {
             'runner_group_name': 'Default', 'runner_group_id': 1, 'runner_name': 'gr' + 'a1' * 12,
             'labels': ['ubicloud-standard-16-arm'],
@@ -72,6 +76,29 @@ class TestRpmProvenance(unittest.TestCase):
         for name, package in (('rpm-heavy (44, firefox)', 'firefox'),
                               ('rpm-x86 (44, mesa-aurora-fex-guest)', 'mesa-aurora-fex-guest')):
             self.assertFalse(provenance.gcp_build_invocations(META, REPO, package, 44, jobs=[JOB | {'name': name}]))
+        # Firefox stays hosted-only even on the 30/32-vCPU managed profiles.
+        for job in (big | {'name': 'rpm-heavy (44, firefox)'},
+                    ubicloud | {'name': 'rpm-heavy (44, firefox)', 'labels': ['ubicloud-standard-30-arm']}):
+            self.assertFalse(provenance.gcp_build_invocations(META, REPO, 'firefox', 44, jobs=[job]))
+        # Chromium (MANAGED_HEAVY_PACKAGES) may build in rpm-heavy on the 30/32-vCPU managed arm64 profiles only.
+        for fedora in (44, 45):
+            chr_ns = big | {'name': f'rpm-heavy ({fedora}, chromium)'}
+            chr_ubi = ubicloud | {'name': f'rpm-heavy ({fedora}, chromium)', 'labels': ['ubicloud-standard-30-arm']}
+            self.assertEqual(provenance.gcp_build_invocations(META, REPO, 'chromium', fedora, jobs=[chr_ns]), {URI: 73})
+            self.assertEqual(provenance.gcp_build_invocations(META, REPO, 'chromium', fedora, jobs=[chr_ubi]), {URI: 73})
+        for bad_job in (
+            big | {'name': 'rpm (45, chromium)'},
+            managed | {'name': 'rpm-heavy (45, chromium)'},
+            ubicloud | {'name': 'rpm-heavy (45, chromium)', 'labels': ['ubicloud-standard-16-arm']},
+            JOB | {'name': 'rpm-heavy (45, chromium)'},
+            big | {'name': 'rpm-heavy (45, chromium)', 'runner_name': 'unrecognized'},
+        ):
+            with self.subTest(chromium_bad_job=bad_job):
+                self.assertFalse(provenance.gcp_build_invocations(META, REPO, 'chromium', 45, jobs=[bad_job]))
+        self.assertFalse(provenance.gcp_build_invocations(
+            META | {'head_branch': 'auto/chromium-159.0.8154.112-9afe1d3-3834279'},
+            REPO, 'chromium', 45, jobs=[big | {'name': 'rpm-heavy (45, chromium)'}],
+        ))
         # The x86 guest Mesa may come from the Namespace x86 profile, and nothing else may.
         guest = managed | {'name': 'rpm-x86 (45, mesa-aurora-fex-guest)', 'labels': [provenance.NAMESPACE_X86_LABEL]}
         def x86(job, package='mesa-aurora-fex-guest'):

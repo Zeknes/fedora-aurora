@@ -1,0 +1,96 @@
+{
+ "updates": [
+  {
+   "alias": "FEDORA-2026-0000000013",
+   "status": "testing",
+   "type": "security",
+   "severity": "urgent",
+   "date_submitted": "2026-12-23 02:00:00",
+   "date_testing": "2026-12-23 03:00:00",
+   "date_stable": null,
+   "builds": [
+    {
+     "nvr": "chromium-159.0.8154.120-1.fc44",
+     "epoch": 0,
+     "type": "rpm",
+     "signed": true
+    }
+   ],
+   "release": {
+    "name": "F44",
+    "version": "44",
+    "branch": "f44"
+   },
+   "url": "https://bodhi.fedoraproject.org/updates/FEDORA-2026-0000000013"
+  },
+  {
+   "alias": "FEDORA-2026-0000000012",
+   "status": "unpushed",
+   "type": "security",
+   "severity": "medium",
+   "date_submitted": "2026-12-22 20:47:16",
+   "date_testing": null,
+   "date_stable": null,
+   "builds": [
+    {
+     "nvr": "chromium-159.0.8154.112-1.fc44",
+     "epoch": 0,
+     "type": "rpm",
+     "signed": true
+    }
+   ],
+   "release": {
+    "name": "F44",
+    "version": "44",
+    "branch": "f44"
+   },
+   "url": "https://bodhi.fedoraproject.org/updates/FEDORA-2026-0000000012"
+  },
+  {
+   "alias": "FEDORA-2026-92254f1529",
+   "status": "stable",
+   "type": "security",
+   "severity": "urgent",
+   "date_submitted": "2026-12-22 20:00:00",
+   "date_testing": "2026-12-23 02:42:34",
+   "date_stable": "2026-12-24 01:12:47",
+   "builds": [
+    {
+     "nvr": "chromium-159.0.8154.112-1.fc44",
+     "epoch": 0,
+     "type": "rpm",
+     "signed": true
+    }
+   ],
+   "release": {
+    "name": "F44",
+    "version": "44",
+    "branch": "f44"
+   },
+   "url": "https://bodhi.fedoraproject.org/updates/FEDORA-2026-92254f1529"
+  },
+  {
+   "alias": "FEDORA-2026-5cb2f47893",
+   "status": "stable",
+   "type": "security",
+   "severity": "high",
+   "date_submitted": "2026-12-17 20:00:00",
+   "date_testing": null,
+   "date_stable": "2026-12-19 01:36:12",
+   "builds": [
+    {
+     "nvr": "chromium-159.0.8154.107-1.fc44",
+     "epoch": 0,
+     "type": "rpm",
+     "signed": true
+    }
+   ],
+   "release": {
+    "name": "F44",
+    "version": "44",
+    "branch": "f44"
+   },
+   "url": "https://bodhi.fedoraproject.org/updates/FEDORA-2026-5cb2f47893"
+  }
+ ]
+}

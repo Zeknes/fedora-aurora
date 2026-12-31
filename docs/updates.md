@@ -384,9 +384,10 @@ new one. To serve an existing Fedora 44 snapshot again, add `-f fedora-release=4
 ### Aurora GCP RPM producers
 
 Testing verifies the native binary and source RPMs before signing. Main push and manual builds use
-the 32-vCPU pool for every aarch64 recipe except Firefox, the Flatpak GL builder, libva and
-mil-hwx-compiler; pull requests, those four and the x86 FEX guest recipes stay on GitHub's
-runners. A manual run can set `releases: 44` to build Fedora 44 only. The provenance contract covers these native Fedora 44 and 45 jobs from
+the managed arm64 pools for every aarch64 recipe except Firefox, the Flatpak GL builder, libva and
+mil-hwx-compiler (Chromium uses the 30/32-vCPU managed arm64 pool in `rpm-heavy` on `workflow_dispatch`);
+pull requests, those four and the x86 FEX guest recipes stay on GitHub's runners (except Namespace x86
+for `rpm-x86`). A manual run can set `releases: 44` to build Fedora 44 only. The provenance contract covers these native Fedora 44 and 45 jobs from
 `main` in `rpms.yml` (workflow ID `388336729`).
 Under the GCP policy each RPM must have an attestation from the exact repository, source commit
 and workflow signer, with a certificate for the successful package job's run attempt.
@@ -440,4 +441,4 @@ attestations do not change that attempt's eligibility. Historical hosted snapsho
 omit the GCP build script only when Git proves it absent in both compared trees. All
 other shared inputs remain required, and crossing a tooling change requires fresh builds.
 
-Edge carries Firefox's 7-day deadline, like Stable (`check-firefox-security.py`), so refresh snapshots keep Firefox current between trains. Neo installs from the alpha.1 and alpha.2 images have `enabled=0` in `aurora.repo`; the one-time command in the Edge train document moves them to the feed.
+Edge carries Firefox's and Chromium's 7-day deadlines, like Stable (`check-firefox-security.py`, `check-chromium-security.py`), so refresh snapshots keep both browsers current between trains. Neo installs from the alpha.1 and alpha.2 images have `enabled=0` in `aurora.repo`; the one-time command in the Edge train document moves them to the feed.
