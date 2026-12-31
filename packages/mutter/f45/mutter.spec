@@ -20,7 +20,7 @@
 
 Name:          mutter
 Version:       51.2
-Release:       9%{?dist}.aurora
+Release:       10%{?dist}.aurora
 Summary:       Window and compositing manager based on Clutter
 
 # Automatically converted from old format: GPLv2+ - review is highly recommended.
@@ -78,7 +78,6 @@ Patch44:       0044-kms-Support-asynchronous-page-flips.patch
 Patch45:       0045-onscreen-native-Flip-asynchronously-when-the-view-te.patch
 Patch46:       0046-tests-Add-tearing-control-tests.patch
 Patch47:       0047-wayland-activation-Add-honor-activation-focus-to-foc.patch
-Patch48:       0048-prefs-Default-check-alive-timeout-to-20-seconds.patch
 Patch49:       0049-wayland-Add-the-ext-session-lock-v1-protocol.patch
 Patch50:       0050-wayland-Implement-ext-session-lock-v1.patch
 Patch51:       0051-wayland-keyboard-Let-the-event-handlers-focus-a-newl.patch
@@ -377,6 +376,10 @@ xvfb-run -a meson test -C %{_vpath_builddir} --no-rebuild --print-errorlogs --nu
 %{_libexecdir}/mutter-devkit
 
 %changelog
+* Wed Dec 30 2026 Zeknes <zeknes@163.com> - 51.2-10.aurora
+- Drop Patch48 (20 s check-alive-timeout default override) so Fedora 45 keeps
+  upstream Mutter's 5000 ms default, matching Fedora 44, ALARM, and NixOS.
+
 * Mon Dec 28 2026 Cameron VanNatta <33290963+Noremacam@users.noreply.github.com> - 51.2-9.aurora
 - Stop locking Wayland SSD title width across relayouts so titles re-measure
   instead of staying ellipsized after a shorter title or narrower window.
