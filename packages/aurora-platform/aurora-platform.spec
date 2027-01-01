@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 103%{?dist}
+Release: 104%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -540,12 +540,17 @@ fi
 %{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
 
 %changelog
-* Thu Dec 31 2026 Zeknes <zeknes@163.com> - 44-103
+* Fri Jan 01 2027 Zeknes <zeknes@163.com> - 44-104
 - aurora-platform-core: enable ManagedOOMSwap=kill,
   ManagedOOMMemoryPressure=kill, and ManagedOOMMemoryPressureLimit=50% on the
   user manager's user.slice so memory-heavy rootless containers are
   systemd-oomd candidates before swap saturation or thrashing stalls the
   desktop.
+
+* Thu Dec 31 2026 Zeknes <zeknes@163.com> - 44-103
+- aurora-platform-core: set khugepaged/max_ptes_none to 0 in
+  99-aurora-mthp-2m.conf so Linux 7.4 sub-PMD mTHP collapse does not warn and
+  fall back from unsupported 256 on > 9 GiB 16 KiB-page Macs.
 
 * Mon Dec 28 2026 DjDeveloperr <hey@djdev.me> - 44-102
 - aurora-platform-core: drop MALLOC_TRIM_THRESHOLD_=65536 and
