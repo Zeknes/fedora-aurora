@@ -341,11 +341,16 @@ class WifiRegdomTests(unittest.TestCase):
             line for line in (PLATFORM / 'aurora-wifi-regdom-mask.service').read_text().splitlines()
             if line and not line.startswith('#')
         ]
+        self.assertIn('DefaultDependencies=no', mask_unit)
         self.assertIn('ConditionFirmware=device-tree-compatible(apple,arm-platform)', mask_unit)
         self.assertIn('ConditionPathExists=/usr/lib/udev/rules.d/85-regulatory.rules', mask_unit)
         self.assertIn('ConditionPathExists=!/etc/sysconfig/regdomain', mask_unit)
         self.assertIn('ConditionPathExists=!/etc/udev/rules.d/85-regulatory.rules', mask_unit)
         self.assertIn('Before=systemd-udevd.service', mask_unit)
+        self.assertIn(
+            'ExecStart=/usr/bin/install -dZ /run/udev/rules.d',
+            mask_unit,
+        )
         self.assertIn(
             'ExecStart=/usr/bin/ln -sfn /dev/null /run/udev/rules.d/85-regulatory.rules',
             mask_unit,
