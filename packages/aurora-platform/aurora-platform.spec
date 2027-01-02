@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 102%{?dist}
+Release: 105%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -96,6 +96,7 @@ Source172: aurora-mem-8gb.service
 Source173: aurora-mem-8gb.conf
 Source174: 50-aurora-mem-8gb
 Source175: aurora-indexer-8gb.conf
+Source176: 50-aurora-user-slice-oomd.conf
 
 %description
 Aurora Apple Silicon hardware stack.
@@ -221,14 +222,17 @@ Wi-Fi and Bluetooth use firmware provisioned for the target Mac by Aurora.
 
 %if 0%{?fedora} >= 45
 %package -n aurora-mpv-defaults
-Summary: mpv hardware decoding defaults for Aurora desktops
+Summary: mpv hardware decoding and SDR defaults for Aurora desktops
 # These settings follow mpv, not the other way round: dnf adds them when the
 # owner installs mpv.
 Supplements: mpv
 
 %description -n aurora-mpv-defaults
-Make mpv select a safe hardware decoder automatically.
-System and user configuration can override the default.
+Configure mpv for Apple silicon desktops: select a safe hardware decoder
+automatically, disable redundant Vulkan async compute and transfer queues,
+and disable Wayland colorspace hinting on standard-gamut SDR video while
+preserving wide-gamut SDR and HDR passthrough on wide-gamut/XDR/HDR panels.
+System and user configuration can override the defaults.
 %endif
 
 %package -n aurora-gnome-topbar
@@ -329,6 +333,7 @@ install -Dm644 %{SOURCE161} %{buildroot}%{_prefix}/lib/systemd/system.conf.d/90-
 install -Dm644 %{SOURCE163} %{buildroot}%{_prefix}/lib/systemd/system.conf.d/90-aurora-shutdown-timeouts.conf
 install -Dm644 %{SOURCE164} %{buildroot}%{_prefix}/lib/systemd/user.conf.d/90-aurora-shutdown-timeouts.conf
 install -Dm644 %{SOURCE137} %{buildroot}%{_prefix}/lib/systemd/user/app.slice.d/50-aurora-oomd.conf
+install -Dm644 %{SOURCE176} %{buildroot}%{_prefix}/lib/systemd/user/user.slice.d/50-aurora-oomd.conf
 install -Dm644 %{SOURCE138} %{buildroot}%{_unitdir}/user.slice.d/50-aurora-session-protect.conf
 install -Dm644 %{SOURCE138} %{buildroot}%{_unitdir}/user-.slice.d/50-aurora-session-protect.conf
 install -Dm644 %{SOURCE139} %{buildroot}%{_unitdir}/user@.service.d/50-aurora-session-protect.conf
@@ -459,6 +464,8 @@ fi
 %{_prefix}/lib/systemd/system.conf.d/90-aurora-shutdown-timeouts.conf
 %{_prefix}/lib/systemd/user.conf.d/90-aurora-shutdown-timeouts.conf
 %{_prefix}/lib/systemd/user/app.slice.d/50-aurora-oomd.conf
+%dir %{_prefix}/lib/systemd/user/user.slice.d
+%{_prefix}/lib/systemd/user/user.slice.d/50-aurora-oomd.conf
 %{_unitdir}/user.slice.d/50-aurora-session-protect.conf
 %{_unitdir}/user-.slice.d/50-aurora-session-protect.conf
 %{_unitdir}/user@.service.d/50-aurora-session-protect.conf
@@ -536,6 +543,24 @@ fi
 %{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
 
 %changelog
+* Sat Jan 02 2027 Zeknes <zeknes@163.com> - 44-105
+- aurora-platform-core: enable ManagedOOMSwap=kill,
+  ManagedOOMMemoryPressure=kill, and ManagedOOMMemoryPressureLimit=50% on the
+  user manager's user.slice so memory-heavy rootless containers are
+  systemd-oomd candidates before swap saturation or thrashing stalls the
+  desktop.
+
+* Thu Dec 31 2026 DjDeveloperr <hey@djdev.me> - 44-104
+- aurora-mpv-defaults: disable redundant Vulkan async compute/transfer
+  queues and add the [aurora-sdr] conditional profile to turn off
+  target-colorspace-hint on standard-gamut SDR video while preserving
+  wide-gamut SDR and HDR passthrough.
+
+* Thu Dec 31 2026 Zeknes <zeknes@163.com> - 44-103
+- aurora-platform-core: set khugepaged/max_ptes_none to 0 in
+  99-aurora-mthp-2m.conf so Linux 7.4 sub-PMD mTHP collapse does not warn and
+  fall back from unsupported 256 on > 9 GiB 16 KiB-page Macs.
+
 * Mon Dec 28 2026 DjDeveloperr <hey@djdev.me> - 44-102
 - aurora-platform-core: drop MALLOC_TRIM_THRESHOLD_=65536 and
   glibc.malloc.trim_threshold=65536 from 50-aurora-mem-8gb so glibc keeps
