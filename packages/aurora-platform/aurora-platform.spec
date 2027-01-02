@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 102%{?dist}
+Release: 105%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -96,6 +96,8 @@ Source172: aurora-mem-8gb.service
 Source173: aurora-mem-8gb.conf
 Source174: 50-aurora-mem-8gb
 Source175: aurora-indexer-8gb.conf
+Source176: aurora-wifi-regdom-mask.service
+Source177: aurora-wifi-regdom-mask.conf
 
 %description
 Aurora Apple Silicon hardware stack.
@@ -221,14 +223,17 @@ Wi-Fi and Bluetooth use firmware provisioned for the target Mac by Aurora.
 
 %if 0%{?fedora} >= 45
 %package -n aurora-mpv-defaults
-Summary: mpv hardware decoding defaults for Aurora desktops
+Summary: mpv hardware decoding and SDR defaults for Aurora desktops
 # These settings follow mpv, not the other way round: dnf adds them when the
 # owner installs mpv.
 Supplements: mpv
 
 %description -n aurora-mpv-defaults
-Make mpv select a safe hardware decoder automatically.
-System and user configuration can override the default.
+Configure mpv for Apple silicon desktops: select a safe hardware decoder
+automatically, disable redundant Vulkan async compute and transfer queues,
+and disable Wayland colorspace hinting on standard-gamut SDR video while
+preserving wide-gamut SDR and HDR passthrough on wide-gamut/XDR/HDR panels.
+System and user configuration can override the defaults.
 %endif
 
 %package -n aurora-gnome-topbar
@@ -288,6 +293,8 @@ install -Dm755 %{SOURCE142} %{buildroot}%{_libexecdir}/aurora/aurora-wifi-regdom
 install -Dm644 %{SOURCE143} %{buildroot}%{_unitdir}/aurora-wifi-regdom.service
 install -Dm644 %{SOURCE144} %{buildroot}%{_unitdir}/aurora-wifi-regdom.timer
 install -Dm644 %{SOURCE145} %{buildroot}%{_udevrulesdir}/65-aurora-wifi-regdom.rules
+install -Dm644 %{SOURCE176} %{buildroot}%{_unitdir}/aurora-wifi-regdom-mask.service
+install -Dm644 %{SOURCE177} %{buildroot}%{_unitdir}/systemd-udevd.service.d/50-aurora-wifi-regdom-mask.conf
 install -Dm644 %{SOURCE162} %{buildroot}%{_udevrulesdir}/66-aurora-ddc-i2c.rules
 install -d %{buildroot}%{_unitdir}/multi-user.target.wants
 ln -s ../aurora-wifi-regdom.service %{buildroot}%{_unitdir}/multi-user.target.wants/aurora-wifi-regdom.service
@@ -440,6 +447,9 @@ fi
 %{_unitdir}/sysinit.target.wants/aurora-install-keys.service
 %{_unitdir}/aurora-wifi-regdom.service
 %{_unitdir}/aurora-wifi-regdom.timer
+%{_unitdir}/aurora-wifi-regdom-mask.service
+%dir %{_unitdir}/systemd-udevd.service.d
+%{_unitdir}/systemd-udevd.service.d/50-aurora-wifi-regdom-mask.conf
 %{_unitdir}/multi-user.target.wants/aurora-wifi-regdom.service
 %{_unitdir}/multi-user.target.wants/aurora-wifi-regdom.timer
 %{_udevrulesdir}/61-aurora-dmi-id.rules
@@ -536,6 +546,23 @@ fi
 %{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
 
 %changelog
+* Sat Jan 02 2027 Zeknes <zeknes@163.com> - 44-105
+- aurora-platform-core: mask wireless-regdb's 85-regulatory.rules before
+  systemd-udevd starts on Apple Silicon Macs when /etc/sysconfig/regdomain is
+  absent, so /usr/sbin/setregdomain does not fail on UTC/non-zone.tab timezones
+  or bypass aurora-wifi-regdom's override and wifi-in-use checks.
+
+* Thu Dec 31 2026 DjDeveloperr <hey@djdev.me> - 44-104
+- aurora-mpv-defaults: disable redundant Vulkan async compute/transfer
+  queues and add the [aurora-sdr] conditional profile to turn off
+  target-colorspace-hint on standard-gamut SDR video while preserving
+  wide-gamut SDR and HDR passthrough.
+
+* Thu Dec 31 2026 Zeknes <zeknes@163.com> - 44-103
+- aurora-platform-core: set khugepaged/max_ptes_none to 0 in
+  99-aurora-mthp-2m.conf so Linux 7.4 sub-PMD mTHP collapse does not warn and
+  fall back from unsupported 256 on > 9 GiB 16 KiB-page Macs.
+
 * Mon Dec 28 2026 DjDeveloperr <hey@djdev.me> - 44-102
 - aurora-platform-core: drop MALLOC_TRIM_THRESHOLD_=65536 and
   glibc.malloc.trim_threshold=65536 from 50-aurora-mem-8gb so glibc keeps
