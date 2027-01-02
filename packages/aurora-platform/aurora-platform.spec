@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 104%{?dist}
+Release: 105%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -223,14 +223,17 @@ Wi-Fi and Bluetooth use firmware provisioned for the target Mac by Aurora.
 
 %if 0%{?fedora} >= 45
 %package -n aurora-mpv-defaults
-Summary: mpv hardware decoding defaults for Aurora desktops
+Summary: mpv hardware decoding and SDR defaults for Aurora desktops
 # These settings follow mpv, not the other way round: dnf adds them when the
 # owner installs mpv.
 Supplements: mpv
 
 %description -n aurora-mpv-defaults
-Make mpv select a safe hardware decoder automatically.
-System and user configuration can override the default.
+Configure mpv for Apple silicon desktops: select a safe hardware decoder
+automatically, disable redundant Vulkan async compute and transfer queues,
+and disable Wayland colorspace hinting on standard-gamut SDR video while
+preserving wide-gamut SDR and HDR passthrough on wide-gamut/XDR/HDR panels.
+System and user configuration can override the defaults.
 %endif
 
 %package -n aurora-gnome-topbar
@@ -543,11 +546,17 @@ fi
 %{_unitdir}/user@.service.d/60-aurora-gdm-monitors-sync.conf
 
 %changelog
-* Fri Jan 01 2027 Zeknes <zeknes@163.com> - 44-104
+* Sat Jan 02 2027 Zeknes <zeknes@163.com> - 44-105
 - aurora-platform-core: mask wireless-regdb's 85-regulatory.rules before
   systemd-udevd starts on Apple Silicon Macs when /etc/sysconfig/regdomain is
   absent, so /usr/sbin/setregdomain does not fail on UTC/non-zone.tab timezones
   or bypass aurora-wifi-regdom's override and wifi-in-use checks.
+
+* Thu Dec 31 2026 DjDeveloperr <hey@djdev.me> - 44-104
+- aurora-mpv-defaults: disable redundant Vulkan async compute/transfer
+  queues and add the [aurora-sdr] conditional profile to turn off
+  target-colorspace-hint on standard-gamut SDR video while preserving
+  wide-gamut SDR and HDR passthrough.
 
 * Thu Dec 31 2026 Zeknes <zeknes@163.com> - 44-103
 - aurora-platform-core: set khugepaged/max_ptes_none to 0 in
